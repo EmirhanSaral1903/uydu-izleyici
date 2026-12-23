@@ -35,6 +35,7 @@ node scripts/fetch-data.mjs dist/data
 - İstasyondan anlık yükselim, azimut, uzaklık ve Doppler kayması
 - 48 saatlik geçiş listesi, gökyüzü grafiği ve çıplak gözle görülebilen aralıklar
 - Birden fazla istasyonun geçişlerini karşılaştırma; istasyonu haritadan seçme
+- Bu gece ne görünür: seçilen yerden o gece çıplak gözle görülebilecek uydular, tahmini parlaklıkları ve takvime ekleme (.ics)
 - Görüntüleme planı: seçilen yeri Sentinel-1, Sentinel-2, Landsat, Göktürk ve İMECE'nin ne zaman görüntüleyebileceği
 - GNSS görünürlüğü: GPS, Galileo, GLONASS ve BeiDou uydularından hangilerinin göründüğü, konum hassasiyetinin (DOP) gün içindeki değişimi, bina ya da dağ engelinin etkisi
 - Zaman kaydırıcısı ve 300 kata kadar hızlandırma
@@ -55,6 +56,15 @@ Tepesi 0,05°'nin altında kalan, ufku sıyıran geçişler karşılaştırmaya 
 
 **Heavens-Above ile elle karşılaştırma.** 23–24 Aralık 2026, İstanbul, ISS, 10° üstü: 12 geçişin 12'si bulundu, başlangıç ve bitişler en çok 1 saniye farklı. Bir görünürlük farkı var: 23 Aralık 04:55 UTC geçişini Heavens-Above görünür sayıyor, bu uygulama saymıyor. O sırada Güneş ufkun 5,5° altında, buradaki eşik ise 6°.
 
+**Gece listesi, Heavens-Above ile.** 23 Aralık 2026'da beş şehir (İstanbul, Sidney, Nairobi, Santiago, Oslo) için yapılan karşılaştırma:
+
+- Yörünge verisi ve parlaklığı bilinen uyduların 485 geçişinden 474'ü bulundu. Kaçan 11'i alacakaranlıkta; Heavens-Above onları da listeler, burada sınır Güneş'in 6° altta olmasıdır.
+- En yüksek nokta saatinde ortanca fark yaklaşık 1 saniye, parlaklıkta 0,05 kadir. Birkaç geçişte parlaklık farkı 1 kadiri aşıyor.
+- Bu, gerçek parlaklığın doğrulaması değildir: iki hesap da aynı standart parlaklık listesine dayanır.
+- Heavens-Above'ın listelediği 379 uydunun 87'si (bazı askeri uydular, eski yük uyduları ve roket parçaları) burada yok, çünkü CelesTrak yörüngelerini vermiyor ya da taranan gruplarda değiller.
+
+İstanbul, Sidney ve Nairobi'nin 150 geçişi `tests/bright-passes.json` içinde otomatik testte kullanılır.
+
 **Görüntüleme planı, gerçek çekimlerle.** `tests/scenes.json`, 9–22 Aralık 2026 arasında İstanbul, Erzurum, Sidney ve Nairobi üzerinde çekilmiş 54 Sentinel-1, Sentinel-2 ve Landsat sahnesini içerir ([Earth Search](https://earth-search.aws.element84.com/v1) kataloğu).
 
 - Çekilen 54 sahnenin 54'ü planda da var (zaman farkı 20 saniyenin altında).
@@ -69,10 +79,21 @@ Tepesi 0,05°'nin altında kalan, ufku sıyıran geçişler karşılaştırmaya 
 
 **Sınırlar**
 
+- Gece listesindeki parlaklık bir tahmindir. Uydu yaygın yansıtan bir küre sayılır; duruşu, parlamalar ve ufka yakın hava sönümü hesaba katılmaz.
 - Yükselim geometriktir; ufka yakın yaklaşık 0,5°'yi bulan atmosferik kırılma eklenmez.
 - Yörünge verisi eskidikçe hata büyür. Alçak yörüngede birkaç günden eski veriyle geçiş saatleri kayabilir; uygulama verinin yaşını gösterir.
 - "Çıplak gözle görülebilir" yalnızca ışık koşuluna, yükselime (10° üstü) ve uzaklığa (2.500 km altı) bakar. Uydunun parlaklığını ve hava durumunu bilmez.
 - Arka plandaki yıldızlar süs amaçlıdır.
+
+## Bu gece ne görünür?
+
+![Bu gece ne görünür](docs/gece.jpg)
+
+Bir uydu 10° üstünde, Güneş ışığında ve gökyüzü karanlıkken (Güneş 6° altta) görünür sayılır. Parlaklık şöyle bulunur:
+
+    kadir = standart + 5·log10(uzaklık / 1000 km) − 2,5·log10(aydınlık kesir)
+
+Standart parlaklıklar [Mike McCants'ın listesinden](https://www.mmccants.org/tles/intrmagdef.html) gelir (1000 km uzakta ve tam aydınlıkken). Listede olmayan 10 parlak uydunun değeri [Heavens-Above](https://www.heavens-above.com) sayfalarından alındı. Yörüngeler CelesTrak'ın "visual" grubu, roket gövdeleri ve COSMOS uydularıdır; en elverişli durumda bile 5 kadirden sönük kalanlar elenir. Parlaklığı bilinmeyen uydular (yeni BlueBird'ler gibi) ve Starlink'ler listede yoktur.
 
 ## Görüntüleme planı
 
@@ -110,6 +131,8 @@ DOP, uyduların gökyüzündeki dizilişinin ölçüm hatasını kaç kat büyü
 | `src/core/footprint.ts` | Görüş alanı sınırı, WGS84 elipsoidi üzerinde |
 | `src/core/imaging.ts` | Algılayıcı modelleri, çekim fırsatları ve kapsama |
 | `src/core/gnss.ts` | Engel modeli, DOP, günlük gökyüzü tablosu |
+| `src/core/night.ts` | Gece sınırları, parlaklık ve görünen geçişler |
+| `src/core/ics.ts` | Takvim dosyası |
 | `src/worker/propagator.ts` | Tüm uyduların SGP4 hesabı, ayrı iş parçacığında |
 | `src/scene/` | Three.js sahnesi; ara kareleri GPU ilerletir |
 | `server/celestrak.mjs` | CelesTrak verisini 2 saat önbellekte tutar |
@@ -123,7 +146,7 @@ Veri TLE değil OMM/JSON olarak alınır, çünkü yeni katalog numaraları klas
 npm test
 ```
 
-Gerçek çekim listesini yenilemek için `node scripts/scenes.mjs`, GNSS alıcı kaydı için `node scripts/gnss-obs.mjs 2026-12-21`. Skyfield referansını yenilemek için, uygulama CelesTrak verisini en az bir kez indirdikten sonra:
+Gerçek çekim listesini yenilemek için `node scripts/scenes.mjs`, parlaklık listesi için `node scripts/magnitudes.mjs`, GNSS alıcı kaydı için `node scripts/gnss-obs.mjs 2026-12-21`. Skyfield referansını yenilemek için, uygulama CelesTrak verisini en az bir kez indirdikten sonra:
 
 ```
 py -3.12 -m venv .venv
@@ -133,4 +156,4 @@ py -3.12 -m venv .venv
 
 ## Kaynaklar
 
-Yörünge verisi [CelesTrak](https://celestrak.org). GNSS yayın efemerisi ve ISTA alıcı kaydı [IGS](https://igs.org), [BKG](https://igs.bkg.bund.de) sunucusundan. Dünya dokuları [three-globe](https://github.com/vasturiano/three-globe) paketinden (MIT).
+Yörünge verisi [CelesTrak](https://celestrak.org). Standart parlaklıklar [Mike McCants](https://www.mmccants.org). GNSS yayın efemerisi ve ISTA alıcı kaydı [IGS](https://igs.org), [BKG](https://igs.bkg.bund.de) sunucusundan. Dünya dokuları [three-globe](https://github.com/vasturiano/three-globe) paketinden (MIT).

@@ -126,6 +126,11 @@ tr.day td { color: var(--ink-2); font-size: 12px; padding-top: 12px; border: 0; 
 .modes { margin: 0 0 16px; }
 .sensors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 12px; }
 .sensors label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.night .who { white-space: normal; width: 99%; }
+.night tr.past { opacity: 0.5; }
+.night tr.detail table td { color: inherit; padding: 3px 6px; background: none; border: 0; }
+.night tr.detail table td:nth-child(n + 3) { text-align: right; }
+.night tr.detail .polar { margin: 6px auto; }
 .systems i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .systems span { margin-left: auto; }
 .slide { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 8px; margin-top: 8px; }

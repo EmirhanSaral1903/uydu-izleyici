@@ -1,5 +1,6 @@
 import type { Station } from './core/orbit';
 import type { GnssSettings } from './ui/gnss';
+import type { NightSettings } from './ui/night';
 import type { PlanSettings } from './ui/plan';
 
 export interface Saved {
@@ -13,6 +14,7 @@ export interface Saved {
   tle: string;
   plan: PlanSettings;
   gnss: GnssSettings;
+  night: NightSettings;
 }
 
 const KEY = 'uydu-izleyici';
@@ -32,6 +34,7 @@ const DEFAULTS: Saved = {
   tle: '',
   // Landsat 8 kapalı başlar; nedeni plan panelinde yazıyor
   plan: { lat: 41.0082, lon: 28.9784, sizeKm: 50, days: 7, off: [39084] },
+  night: { lat: 41.0082, lon: 28.9784, limit: 3 },
   gnss: { lat: 41.0082, lon: 28.9784, off: [], mask: 10, obstruction: { type: 'open', dir: 0, angle: 45 } },
 };
 

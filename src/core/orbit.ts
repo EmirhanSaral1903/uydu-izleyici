@@ -47,7 +47,7 @@ export interface Look {
 export const DEG = Math.PI / 180;
 export const C_KM_S = 299792.458;
 
-const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
+export const dot = (a: Vec3, b: Vec3) => a.x * b.x + a.y * b.y + a.z * b.z;
 export const length = (v: Vec3) => Math.sqrt(dot(v, v));
 
 export function makeSatrec(omm: Omm): SatRec {

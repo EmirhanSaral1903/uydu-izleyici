@@ -34,8 +34,8 @@ export class Globe {
   readonly controls: OrbitControls;
   layers: Layers = { orbit: true, track: true, footprint: true };
   follow = false;
-  /** Hangi panel açık: planda görüş alanı, GNSS'te seçili uydunun hiçbir çizimi gösterilmez. */
-  view: 'sat' | 'plan' | 'gnss' = 'sat';
+  /** Hangi panel açık: gece listesinde ve planda görüş alanı, GNSS'te seçili uydunun hiçbir çizimi gösterilmez. */
+  view: 'sat' | 'night' | 'plan' | 'gnss' = 'sat';
 
   private scene = new THREE.Scene();
   /** TEME'de sabit nesneler; GMST kadar döndürülür. */

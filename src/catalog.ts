@@ -68,6 +68,12 @@ async function fetchOmms(id: string): Promise<{ omms: Omm[]; time: number; stale
   return { omms: body, time: Date.parse(headers.get('X-Data-Time') ?? '') || Date.now(), stale: headers.get('X-Data-Stale') === '1' };
 }
 
+/** Gözle görülebilecek uydular; kayıtlarda ayrıca STD_MAG (standart parlaklık) vardır. */
+export async function fetchBright(): Promise<GroupData> {
+  const { omms, time, stale } = await fetchOmms('bright');
+  return { sats: toSats(omms, GROUPS.find((g) => g.id === 'visual')!), time, stale };
+}
+
 export async function fetchGroup(group: Group): Promise<GroupData> {
   // Yer gözlem grubu, CelesTrak'ın o gruba koymadığı Sentinel-1C/1D ve İMECE ile tamamlanır.
   // Ek liste alınamazsa ana grup yine açılır.

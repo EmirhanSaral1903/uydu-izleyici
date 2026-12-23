@@ -20,6 +20,8 @@ const QUERIES = {
   geo: ['GROUP=geo'],
   starlink: ['GROUP=starlink'],
   oneweb: ['GROUP=oneweb'],
+  // Çıplak gözle görülebilecekler; eski roket gövdeleri ve COSMOS'lar CelesTrak gruplarında yok
+  bright: ['GROUP=visual', 'NAME=R/B', 'NAME=COSMOS'],
 };
 // CelesTrak'tan değil IGS yayın efemerisinden türetilir: sinyal kodu ve sağlık
 const STATUS = 'gnss-status';
@@ -28,6 +30,31 @@ export const GROUPS = [...Object.keys(QUERIES), STATUS];
 // CelesTrak veriyi yaklaşık 2 saatte bir yeniler ve daha sık indirenleri engeller.
 const MAX_AGE = 2 * 3600_000;
 const RETRY_AFTER_FAILURE = 15 * 60_000;
+
+/** En elverişli durumda bile bundan sönük kalan uydular `bright` grubuna alınmaz (kadir). */
+const FAINTEST = 5;
+
+/**
+ * Aynı uyduyu teke indirir ve standart parlaklığını ekler. "visual" grubundan gelip
+ * parlaklığı bilinmeyenler STD_MAG olmadan kalır; arayüz bunları ayrıca bildirir.
+ */
+export function brightOnly([visual, ...rest], mags) {
+  const out = new Map();
+  for (const o of [...visual, ...rest.flat()]) {
+    const id = Number(o.NORAD_CAT_ID);
+    if (out.has(id)) continue;
+    const std = mags[id];
+    if (std === undefined) {
+      if (visual.includes(o)) out.set(id, o);
+      continue;
+    }
+    // Yerberide, tam tepede ve tam aydınlıkken
+    const a = (398600.4418 / ((o.MEAN_MOTION * 2 * Math.PI) / 86400) ** 2) ** (1 / 3);
+    const alt = Math.max(150, a * (1 - o.ECCENTRICITY) - 6378);
+    if (std + 5 * Math.log10(alt / 1000) <= FAINTEST) out.set(id, { ...o, STD_MAG: std });
+  }
+  return [...out.values()];
+}
 
 export function createCelestrak({ cacheDir, fetchImpl = fetch, now = Date.now }) {
   const inflight = new Map();
@@ -63,7 +90,10 @@ export function createCelestrak({ cacheDir, fetchImpl = fetch, now = Date.now })
     } else {
       const parts = [];
       for (const q of QUERIES[group]) parts.push(await query(q));
-      body = parts.length === 1 ? parts[0] : JSON.stringify(parts.flatMap((p) => JSON.parse(p)));
+      if (group === 'bright') {
+        const mags = JSON.parse(await readFile(new URL('./magnitudes.json', import.meta.url), 'utf8'));
+        body = JSON.stringify(brightOnly(parts.map((p) => JSON.parse(p)), mags));
+      } else body = parts.length === 1 ? parts[0] : JSON.stringify(parts.flatMap((p) => JSON.parse(p)));
     }
     await mkdir(cacheDir, { recursive: true });
     const file = join(cacheDir, `${group}.json`);
