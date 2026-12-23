@@ -19,6 +19,8 @@ import { findPasses, samplePass, type Pass } from './core/passes';
 import { parseTle } from './core/tle';
 import { Globe, type Layers } from './scene/globe';
 import { loadSaved, save } from './store';
+import { SENSORS, swathEdges } from './core/imaging';
+import { createPlan } from './ui/plan';
 import { dopplerPlot, passStrip, polarPlot, type Live } from './ui/charts';
 import { $, clock, day, duration, h, hhmm, num, setUtc } from './ui/dom';
 import type { Frame, ToWorker } from './worker/propagator';
@@ -49,7 +51,6 @@ let passes: Pass[] = [];
 let picked: Pass | null = null;
 let tab: 'passes' | 'sky' | 'stations' = 'passes';
 let onlyVisible = false;
-let pickingGround = false;
 let dragging = false;
 
 const station = (): Station => saved.stations.find((s) => s.id === saved.station)!;
@@ -205,6 +206,7 @@ function drawHits() {
 function choose(s: Sat) {
   results.hidden = true;
   search.value = '';
+  setMode('sat');
   selectSat(s);
   focusSat();
 }
@@ -324,7 +326,7 @@ const body = h('div', { role: 'tabpanel' });
 const tabs = ([['passes', 'Geçişler'], ['sky', 'Gökyüzü'], ['stations', 'İstasyonlar']] as const).map(([id, text]) =>
   h('button', { role: 'tab', 'data-tab': id, onclick: () => setTab(id) }, text),
 );
-$('right').append(
+const satView = h('div', {},
   h('div', { class: 'row', style: 'align-items:flex-start' }, h('div', { class: 'grow' }, title, sub), followBtn),
   h('dl', { class: 'stats' }, F.lat.node, F.lon.node, F.alt.node, F.speed.node, F.period.node, F.light.node),
   h('div', { class: 'row' }, h('div', { class: 'grow' }, stationSel), h('div', { style: 'width:128px' }, minElSel)),
@@ -332,6 +334,45 @@ $('right').append(
   h('div', { class: 'tabs', role: 'tablist' }, ...tabs),
   body,
 );
+
+let mode: 'sat' | 'plan' = 'sat';
+const plan = createPlan({
+  settings: saved.plan,
+  save: persist,
+  stations: () => saved.stations,
+  async sats() {
+    const g = GROUPS.find((x) => x.id === 'resource')!;
+    let d = data.get(g.id);
+    if (!d) data.set(g.id, (d = await fetchGroup(g)));
+    return new Map(d.sats.map((s) => [s.id, s]));
+  },
+  pickGround: startGroundPick,
+  area: (a) => globe.setArea(a),
+  show(o) {
+    if (!o) return globe.setSwath(null);
+    const s = data.get('resource')?.sats.find((x) => x.id === o.norad);
+    if (!s) return;
+    selectSat(s);
+    globe.setSwath(swathEdges(SENSORS.find((x) => x.norad === o.norad)!, rec!, o, 80));
+    globe.lookAtPoint(saved.plan.lat, saved.plan.lon, 9.5);
+    jump(o.t);
+  },
+});
+const modes = ([['sat', 'Uydu'], ['plan', 'Görüntüleme planı']] as const).map(([id, text]) => h('button', { role: 'tab', onclick: () => setMode(id) }, text));
+$('right').append(h('div', { class: 'tabs modes', role: 'tablist' }, ...modes), satView, plan.root);
+
+function setMode(m: typeof mode) {
+  mode = m;
+  modes.forEach((b, i) => b.setAttribute('aria-selected', String((i === 1) === (m === 'plan'))));
+  satView.hidden = m !== 'sat';
+  plan.root.hidden = m !== 'plan';
+  globe.planMode = m === 'plan';
+  stopGroundPick();
+  if (m === 'plan') {
+    plan.open();
+    globe.lookAtPoint(saved.plan.lat, saved.plan.lon, Math.min(globe.camera.position.length(), 14));
+  }
+}
 
 function setTab(id: typeof tab) {
   tab = id;
@@ -445,6 +486,14 @@ function drawSky() {
 }
 
 let onGround: ((p: { lat: number; lon: number }) => void) | null = null;
+function startGroundPick(done: (p: { lat: number; lon: number }) => void) {
+  onGround = done;
+  canvas.classList.add('pickground');
+}
+function stopGroundPick() {
+  onGround = null;
+  canvas.classList.remove('pickground');
+}
 /** Bir kez kurulur; panel yeniden çizilse de yazılanlar kaybolmaz. */
 const stationForm = (() => {
   const name = h('input', { placeholder: 'Ad', 'aria-label': 'İstasyon adı', maxlength: '40' });
@@ -464,14 +513,12 @@ const stationForm = (() => {
     h('div', { class: 'row wrap' },
       h('button', {
         onclick: () => {
-          pickingGround = true;
-          canvas.classList.add('pickground');
           msg.className = 'small';
           msg.textContent = 'Dünya üzerinde bir noktaya tıklayın.';
-          onGround = (p) => {
+          startGroundPick((p) => {
             fill(p.lat, p.lon);
             msg.textContent = '';
-          };
+          });
         },
       }, 'Haritadan seç'),
       h('button', {
@@ -557,6 +604,7 @@ const utcBtn = h('button', {
     drawUtc();
     drawTimeline();
     drawTab();
+    plan.redraw();
   },
 });
 const drawUtc = () => (utcBtn.textContent = saved.utc ? 'UTC' : 'Yerel saat');
@@ -586,14 +634,15 @@ function drawTimeline() {
   stripBox.replaceChildren(timelineStrip.root);
   const marks: HTMLElement[] = [];
   const pos = (t: number) => `left:${((t - a) / (b - a)) * 100}%`;
+  const now = Date.now();
   const first = new Date(a);
   first.setMinutes(0, 0, 0);
   for (let t = first.getTime() + HOUR, i = 0; t < b; t += HOUR) {
     const hour = Number(hhmm(t).slice(0, 2));
-    if (hour % 6 || Math.abs(t - base) < 2.2 * HOUR || t - a < HOUR || b - t < HOUR) continue;
+    if (hour % 6 || Math.abs(t - now) < 2.2 * HOUR || t - a < HOUR || b - t < HOUR) continue;
     marks.push(h('span', { style: pos(t), class: i++ % 2 ? 'minor' : '' }, hour ? hhmm(t) : day(t)));
   }
-  marks.push(h('span', { style: pos(base), class: 'now' }, 'şimdi'));
+  if (now > a && now < b) marks.push(h('span', { style: pos(now), class: 'now' }, 'şimdi'));
   ticks.replaceChildren(...marks);
 }
 
@@ -742,17 +791,20 @@ canvas.addEventListener('pointerup', (e) => {
   const moved = !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5;
   down = null;
   if (moved) return;
-  if (pickingGround) {
+  if (onGround) {
     const p = globe.pickGround(e.clientX, e.clientY);
     if (p) {
-      onGround?.(p);
-      pickingGround = false;
-      canvas.classList.remove('pickground');
+      const done = onGround;
+      stopGroundPick();
+      done(p);
     }
     return;
   }
   const i = globe.pick(e.clientX, e.clientY, e.pointerType === 'touch' ? 22 : 12);
-  if (active[i]) selectSat(active[i]!);
+  if (active[i]) {
+    selectSat(active[i]!);
+    setMode('sat');
+  }
 });
 let hover: PointerEvent | null = null;
 canvas.addEventListener('pointermove', (e) => (hover = down || e.pointerType === 'touch' ? null : e));
@@ -832,6 +884,7 @@ drawPlay();
 drawStationOptions();
 drawTimeline();
 drawTab();
+setMode('sat');
 layout();
 for (const g of GROUPS) if (on.has(g.id)) void loadGroup(g);
 // Uzun süre açık kalan sayfada yörünge verisini tazele (sunucu zaten önbellekli)

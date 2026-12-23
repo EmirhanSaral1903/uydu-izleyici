@@ -123,6 +123,13 @@ tr.day td { color: var(--ink-2); font-size: 12px; padding-top: 12px; border: 0; 
 #tip { position: fixed; z-index: 10; pointer-events: none; background: #0b0d11; border: 1px solid #3b404b; border-radius: 6px; padding: 6px 9px; font-size: 12.5px; font-variant-numeric: tabular-nums; max-width: 240px; }
 #tip div:first-child { font-weight: 600; }
 
+.modes { margin: 0 0 16px; }
+.sensors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 12px; }
+.sensors label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.plan .cover { display: inline-block; width: 56px; height: 6px; margin-right: 8px; border-radius: 3px; background: #333843; vertical-align: middle; overflow: hidden; }
+.plan .cover i { display: block; height: 100%; background: var(--blue); }
+.plan tr.detail td { white-space: normal; text-align: left; border: 0; background: #1b3148; font-size: 12.5px; color: #d5d8de; }
+
 @media (max-width: 1080px) { :root { --left: 232px; --right: 344px; } }
 @media (max-width: 820px) {
   :root { --bar: 122px; }

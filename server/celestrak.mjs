@@ -8,7 +8,19 @@ import { promisify } from 'node:util';
 const zip = promisify(gzip);
 
 // Serbest metin değil izin listesi: sunucu CelesTrak'a açık bir vekil olmasın.
-export const GROUPS = ['stations', 'visual', 'resource', 'weather', 'gnss', 'geo', 'starlink', 'oneweb'];
+const QUERIES = {
+  stations: ['GROUP=stations'],
+  visual: ['GROUP=visual'],
+  resource: ['GROUP=resource'],
+  // CelesTrak'ın yer gözlem grubunda bulunmayan görüntüleme uyduları: Sentinel-1C/1D ve İMECE
+  imaging: ['NAME=SENTINEL-1', 'CATNR=56178'],
+  weather: ['GROUP=weather'],
+  gnss: ['GROUP=gnss'],
+  geo: ['GROUP=geo'],
+  starlink: ['GROUP=starlink'],
+  oneweb: ['GROUP=oneweb'],
+};
+export const GROUPS = Object.keys(QUERIES);
 
 // CelesTrak veriyi yaklaşık 2 saatte bir yeniler ve daha sık indirenleri engeller.
 const MAX_AGE = 2 * 3600_000;
@@ -28,8 +40,8 @@ export function createCelestrak({ cacheDir, fetchImpl = fetch, now = Date.now })
     }
   }
 
-  async function download(group) {
-    const res = await fetchImpl(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${group}&FORMAT=json`, {
+  async function query(q) {
+    const res = await fetchImpl(`https://celestrak.org/NORAD/elements/gp.php?${q}&FORMAT=json`, {
       signal: AbortSignal.timeout(60_000),
     });
     const body = await res.text();
@@ -37,6 +49,13 @@ export function createCelestrak({ cacheDir, fetchImpl = fetch, now = Date.now })
     // CelesTrak bazı hataları 200 koduyla düz metin olarak döndürür.
     const data = JSON.parse(body);
     if (!Array.isArray(data) || !data.length) throw new Error('CelesTrak boş veri döndürdü');
+    return body;
+  }
+
+  async function download(group) {
+    const parts = [];
+    for (const q of QUERIES[group]) parts.push(await query(q));
+    const body = parts.length === 1 ? parts[0] : JSON.stringify(parts.flatMap((p) => JSON.parse(p)));
     await mkdir(cacheDir, { recursive: true });
     const file = join(cacheDir, `${group}.json`);
     await writeFile(`${file}.tmp`, body);

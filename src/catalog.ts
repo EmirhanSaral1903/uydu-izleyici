@@ -46,19 +46,25 @@ async function getJson<T>(path: string): Promise<{ body: T; headers: Headers }> 
   return { body: (await res.json()) as T, headers: res.headers };
 }
 
-export async function fetchGroup(group: Group): Promise<GroupData> {
+async function fetchOmms(id: string): Promise<{ omms: Omm[]; time: number; stale: boolean }> {
   if (STATIC) {
     times ??= getJson<Record<string, string>>('data/times.json').then((r) => r.body);
     // Bir sonraki tazelemede ya da hatadan sonra yeniden okunsun
     setTimeout(() => (times = null), 60_000);
-    const [{ body }, t] = await Promise.all([getJson<Omm[]>(`data/${group.id}.json`), times]);
-    const time = Date.parse(t[group.id] ?? '') || 0;
-    return { sats: toSats(body, group), time, stale: Date.now() - time > STALE_AFTER };
+    const [{ body }, t] = await Promise.all([getJson<Omm[]>(`data/${id}.json`), times]);
+    const time = Date.parse(t[id] ?? '') || 0;
+    return { omms: body, time, stale: Date.now() - time > STALE_AFTER };
   }
-  const { body, headers } = await getJson<Omm[]>(`api/gp/${group.id}`);
-  return {
-    sats: toSats(body, group),
-    time: Date.parse(headers.get('X-Data-Time') ?? '') || Date.now(),
-    stale: headers.get('X-Data-Stale') === '1',
-  };
+  const { body, headers } = await getJson<Omm[]>(`api/gp/${id}`);
+  return { omms: body, time: Date.parse(headers.get('X-Data-Time') ?? '') || Date.now(), stale: headers.get('X-Data-Stale') === '1' };
+}
+
+export async function fetchGroup(group: Group): Promise<GroupData> {
+  // Yer gözlem grubu, CelesTrak'ın o gruba koymadığı Sentinel-1C/1D ve İMECE ile tamamlanır.
+  // Ek liste alınamazsa ana grup yine açılır.
+  const extra = group.id === 'resource' ? fetchOmms('imaging').catch(() => null) : null;
+  const { omms, time, stale } = await fetchOmms(group.id);
+  const known = new Set(omms.map((o) => Number(o.NORAD_CAT_ID)));
+  const more = (await extra)?.omms.filter((o) => !known.has(Number(o.NORAD_CAT_ID))) ?? [];
+  return { sats: toSats([...omms, ...more], group), time, stale };
 }

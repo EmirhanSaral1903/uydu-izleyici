@@ -1,4 +1,5 @@
 import type { Station } from './core/orbit';
+import type { PlanSettings } from './ui/plan';
 
 export interface Saved {
   stations: Station[];
@@ -9,6 +10,7 @@ export interface Saved {
   groups: string[];
   sat: number;
   tle: string;
+  plan: PlanSettings;
 }
 
 const KEY = 'uydu-izleyici';
@@ -26,6 +28,8 @@ const DEFAULTS: Saved = {
   groups: ['custom', 'stations', 'resource', 'starlink'],
   sat: 25544,
   tle: '',
+  // Landsat 8 kapalı başlar; nedeni plan panelinde yazıyor
+  plan: { lat: 41.0082, lon: 28.9784, sizeKm: 50, days: 7, off: [39084] },
 };
 
 export function loadSaved(): Saved {

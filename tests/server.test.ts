@@ -30,6 +30,12 @@ it('eşzamanlı ve 2 saat içindeki istekler tek indirme yapar', async () => {
   expect(s.calls).toBe(2);
 });
 
+it('birden çok sorgulu grup tek listede birleşir', async () => {
+  const { s, api } = setup(ok);
+  expect(JSON.parse((await api.get('imaging')).body).length).toBe(2);
+  expect(s.calls).toBe(2);
+});
+
 it('CelesTrak hata verirse eski veriyi sunar ve hemen yeniden denemez', async () => {
   const { s, api } = setup(ok);
   await api.get('stations');

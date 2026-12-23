@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { areaGrid, GRID, type Target } from '../core/imaging';
 import { footprint, WGS84_A, WGS84_B } from '../core/footprint';
 import {
   DEG,
@@ -33,6 +34,8 @@ export class Globe {
   readonly controls: OrbitControls;
   layers: Layers = { orbit: true, track: true, footprint: true };
   follow = false;
+  /** Görüntüleme planı açıkken görüş alanı ve istasyon bağlantısı çizilmez. */
+  planMode = false;
 
   private scene = new THREE.Scene();
   /** TEME'de sabit nesneler; GMST kadar döndürülür. */
@@ -47,6 +50,11 @@ export class Globe {
   private link = line(2, '#ffffff', 0.9);
   private cone: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private stationDots: THREE.Points;
+  private plan = new THREE.Group();
+  private area = line(4 * (GRID - 1) + 1, '#ffffff', 1);
+  private target = dots('#ffffff', 9, false);
+  private swath: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private edges = [line(0, '#e76624', 1), line(0, '#e76624', 1)];
   private labels: HTMLElement;
   private satLabel: HTMLElement;
   private stations: { s: Station; p: THREE.Vector3; el: HTMLElement }[] = [];
@@ -73,6 +81,15 @@ export class Globe {
     this.cone.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((SEG + 1) * 3), 3));
     this.cone.geometry.setIndex(Array.from({ length: SEG }, (_, i) => [0, i + 1, ((i + 1) % SEG) + 1]).flat());
     this.cone.frustumCulled = false;
+
+    this.swath = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshBasicMaterial({ color: '#e76624', transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    this.swath.frustumCulled = false;
+    this.plan.add(this.swath, ...this.edges, this.area, this.target);
+    this.plan.visible = false;
+    this.scene.add(this.plan);
 
     this.inertial.add(createStars(), this.points, this.orbit);
     this.scene.add(this.earth.earth, this.earth.air, this.inertial, this.track, this.rim, this.cone, this.link, this.stationDots, this.marker);
@@ -146,6 +163,35 @@ export class Globe {
     this.stationDots.geometry.setAttribute('position', new THREE.Float32BufferAttribute(this.stations.flatMap((s) => s.p.toArray()), 3));
   }
 
+  setArea(a: Target) {
+    this.area.visible = a.sizeKm > 0;
+    this.target.visible = !a.sizeKm;
+    const at = (p: { lat: number; lon: number }) => toScene(stationFrame({ ...p, alt: 0 }).p).multiplyScalar(1.004);
+    setPoint(this.target, at(a));
+    if (!a.sizeKm) return;
+    const g = areaGrid(a);
+    const m = GRID - 1;
+    const ring: number[] = [];
+    for (let i = 0; i < m; i++) ring.push(i);
+    for (let i = 0; i < m; i++) ring.push(i * GRID + m);
+    for (let i = m; i > 0; i--) ring.push(m * GRID + i);
+    for (let i = m; i >= 0; i--) ring.push(i * GRID);
+    const pos = this.area.geometry.getAttribute('position') as THREE.BufferAttribute;
+    ring.forEach((k, i) => pos.setXYZ(i, ...at(g[k]!).toArray()));
+    pos.needsUpdate = true;
+  }
+
+  /** Görüntülenen şeridin sol ve sağ kenarı (ECEF, km); null şeridi kaldırır. */
+  setSwath(edges: [Vec3, Vec3][] | null) {
+    const show = !!edges && edges.length > 1;
+    this.swath.visible = this.edges[0]!.visible = this.edges[1]!.visible = show;
+    if (!show) return;
+    const p = edges!.map((e) => e.map((v) => toScene(v).multiplyScalar(1.003).toArray()));
+    this.swath.geometry.setAttribute('position', new THREE.Float32BufferAttribute(p.flat(2), 3));
+    this.swath.geometry.setIndex(p.slice(1).flatMap((_, i) => [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2]));
+    this.edges.forEach((l, k) => l.geometry.setAttribute('position', new THREE.Float32BufferAttribute(p.flatMap((e) => e[k]!), 3)));
+  }
+
   select(rec: SatRec | null, name: string) {
     this.rec = rec;
     this.orbitT = NaN;
@@ -163,15 +209,17 @@ export class Globe {
     this.marker.visible = on;
     this.orbit.visible = on && this.layers.orbit;
     this.track.visible = on && this.layers.track;
-    this.rim.visible = this.cone.visible = on && this.layers.footprint;
-    this.earth.uniforms.uFoot.value = on && this.layers.footprint ? 1 : 0;
+    const foot = this.layers.footprint && !this.planMode;
+    this.plan.visible = this.planMode;
+    this.rim.visible = this.cone.visible = on && foot;
+    this.earth.uniforms.uFoot.value = on && foot ? 1 : 0;
     this.link.visible = false;
 
     let satPos: THREE.Vector3 | null = null;
     if (sat && this.rec) {
       satPos = toScene(sat.r);
       setPoint(this.marker, satPos);
-      if (this.layers.footprint) {
+      if (foot) {
         this.earth.uniforms.uSat.value.copy(satPos);
         this.earth.uniforms.uSinMinEl.value = Math.sin(minEl * DEG);
         const ring = footprint(sat.r, minEl, SEG);
@@ -188,7 +236,7 @@ export class Globe {
       }
       this.updatePaths(t);
       const st = this.stations.find((s) => s.s.id === this.stationId);
-      if (st) {
+      if (st && !this.planMode) {
         const f = stationFrame(st.s);
         const d = { x: sat.r.x - f.p.x, y: sat.r.y - f.p.y, z: sat.r.z - f.p.z };
         const sinEl = (d.x * f.up.x + d.y * f.up.y + d.z * f.up.z) / Math.hypot(d.x, d.y, d.z);
