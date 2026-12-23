@@ -33,6 +33,7 @@ export function createPlan(k: Hooks) {
   let cum: number[] = [];
   let picked: Opportunity | null = null;
   let missing: string[] = [];
+  let focus: { norad: number; t: number } | null = null;
 
   const msg = h('p', { class: 'small', role: 'status', style: 'margin:12px 0 8px' });
   const out = h('div');
@@ -103,6 +104,10 @@ export function createPlan(k: Hooks) {
     if (e.data.id !== request) return;
     list = e.data.list;
     cum = cumulativeCoverage(list);
+    const want = focus;
+    focus = null;
+    picked = (want && list.find((o) => o.norad === want.norad && Math.abs(o.t - want.t) < 60_000)) ?? null;
+    if (picked) k.show(picked);
     draw();
   };
   worker.onerror = () => fail('Hesap yapılamadı. Sayfayı yenileyip yeniden deneyin.');
@@ -178,6 +183,9 @@ export function createPlan(k: Hooks) {
       place.sync();
       void run();
     },
+    /** Liste hazır olunca bu fırsatı açar (paylaşılan bağlantı). */
+    focus: (norad: number, t: number) => void (focus = { norad, t }),
+    picked: () => picked && { norad: picked.norad, t: picked.t },
     redraw() {
       if (list.length) draw();
     },

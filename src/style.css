@@ -123,6 +123,9 @@ tr.day td { color: var(--ink-2); font-size: 12px; padding-top: 12px; border: 0; 
 #tip { position: fixed; z-index: 10; pointer-events: none; background: #0b0d11; border: 1px solid #3b404b; border-radius: 6px; padding: 6px 9px; font-size: 12.5px; font-variant-numeric: tabular-nums; max-width: 240px; }
 #tip div:first-child { font-weight: 600; }
 
+#toast { position: fixed; z-index: 11; left: 50%; bottom: calc(var(--bar) + 16px); transform: translateX(-50%); width: max-content; max-width: min(420px, calc(100vw - 24px)); background: #0b0d11; border: 1px solid #3b404b; border-radius: 8px; padding: 10px 14px; }
+#toast input { margin-top: 8px; }
+
 .modes { margin: 0 0 16px; }
 .sensors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 12px; }
 .sensors label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
@@ -160,6 +163,7 @@ tr.day td { color: var(--ink-2); font-size: 12px; padding-top: 12px; border: 0; 
   #left.open, #right.open { display: block; }
   #mobile { display: flex; position: fixed; left: 0; right: 0; bottom: var(--bar); height: 48px; padding: 6px 12px; gap: 8px; background: var(--surface); border-top: 1px solid var(--line); }
   #mobile button { flex: 1; }
+  #toast { bottom: calc(var(--bar) + 60px); }
   #bar .row { flex-wrap: wrap; row-gap: 4px; }
   #bar .when { min-width: 0; font-size: 14px; }
   #bar button { padding: 4px 8px; }

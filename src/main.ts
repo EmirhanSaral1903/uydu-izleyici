@@ -1,4 +1,4 @@
-import { fetchGroup, GROUPS, toSats, type Group, type GroupData, type Sat } from './catalog';
+import { fetchBright, fetchGroup, GROUPS, toSats, type Group, type GroupData, type Sat } from './catalog';
 import {
   compass,
   dopplerShift,
@@ -14,11 +14,12 @@ import {
   type SatRec,
   type Station,
 } from './core/orbit';
+import { decodeLink, encodeLink, type LinkView, type Mode } from './core/link';
 import { footprintRadiusKm } from './core/footprint';
 import { findPasses, samplePass, type Pass } from './core/passes';
 import { parseTle } from './core/tle';
 import { Globe, type Layers } from './scene/globe';
-import { loadSaved, save } from './store';
+import { loadSaved, save, type Saved } from './store';
 import { SENSORS, swathEdges } from './core/imaging';
 import { createGnss } from './ui/gnss';
 import { createNight } from './ui/night';
@@ -33,15 +34,46 @@ const AFTER = 36 * HOUR;
 
 const saved = loadSaved();
 setUtc(saved.utc);
-const persist = () => save(saved);
+
+/**
+ * Paylaşılan bağlantı, açan kişinin kendi ayarlarının üstüne yalnızca ekranda biner:
+ * kişi o ayarı değiştirmedikçe diske eski değeri yazılır.
+ */
+const link = decodeLink(location.hash);
+const borrowed = new Map<keyof Saved, { applied: string; original: unknown }>();
+function borrow<K extends keyof Saved>(key: K, value: Saved[K]) {
+  borrowed.set(key, { applied: JSON.stringify(value), original: structuredClone(saved[key]) });
+  saved[key] = value;
+}
+function persist() {
+  const out: Record<string, unknown> = { ...saved };
+  for (const [k, b] of borrowed) if (JSON.stringify(saved[k]) === b.applied) out[k] = b.original;
+  save(out as unknown as Saved);
+}
+if (link) applySettings(link);
+function applySettings(v: LinkView) {
+  const at = v.place && { lat: v.place.lat, lon: v.place.lon };
+  if (v.sat !== undefined) borrow('sat', v.sat);
+  if (v.mode === 'sat') {
+    if (v.minEl !== undefined) borrow('minEl', v.minEl);
+    if (v.place) {
+      const p = v.place;
+      const same = saved.stations.find((s) => Math.abs(s.lat - p.lat) < 1e-4 && Math.abs(s.lon - p.lon) < 1e-4);
+      if (!same) borrow('stations', [...saved.stations, { id: 'link', name: 'Paylaşılan yer', ...p }]);
+      borrow('station', same?.id ?? 'link');
+    }
+  } else if (v.mode === 'night') borrow('night', { ...saved.night, ...at, ...(v.limit !== undefined && { limit: v.limit }) });
+  else if (v.mode === 'plan') borrow('plan', { ...saved.plan, ...at, ...(v.sizeKm !== undefined && { sizeKm: v.sizeKm }), ...(v.days && { days: v.days }), ...(v.offSats && { off: v.offSats }) });
+  else borrow('gnss', { ...saved.gnss, ...at, ...(v.mask !== undefined && { mask: v.mask }), ...(v.offSystems && { off: v.offSystems }), obstruction: v.obstruction ?? { ...saved.gnss.obstruction } });
+}
 
 // ---------------------------------------------------------------- durum
 
-let simT = Date.now();
+let simT = link?.t ?? Date.now();
 let rate = 1;
 let playing = true;
 /** Saat gerçek zamana kilitli mi? */
-let live = true;
+let live = link?.t === undefined;
 let base = simT;
 
 const data = new Map<string, GroupData>();
@@ -51,7 +83,7 @@ let sat: Sat | null = null;
 let rec: SatRec | null = null;
 let passes: Pass[] = [];
 let picked: Pass | null = null;
-let tab: 'passes' | 'sky' | 'stations' = 'passes';
+let tab: 'passes' | 'sky' | 'stations' = link?.tab ?? 'passes';
 let onlyVisible = false;
 let dragging = false;
 
@@ -337,7 +369,7 @@ const satView = h('div', {},
   body,
 );
 
-let mode: Globe['view'] = 'sat';
+let mode: Mode = 'sat';
 const plan = createPlan({
   settings: saved.plan,
   save: persist,
@@ -372,6 +404,7 @@ const night = createNight({
     globe.lookAtPoint(saved.night.lat, saved.night.lon, 14);
     jump(t);
   },
+  share: (s) => void share({ mode: 'night', ...satRef(s.sat), t: s.t, camera: { lat: saved.night.lat, lon: saved.night.lon, dist: 14 } }),
 });
 /** Uyduları yörüngeleriyle birlikte, noktanın biraz yanından gösterir. */
 const gnssCamera = () => globe.lookAtPoint(saved.gnss.lat - Math.sign(saved.gnss.lat || 1) * 25, saved.gnss.lon + 35, 110);
@@ -524,7 +557,7 @@ function drawSky() {
   body.replaceChildren(
     h('div', { class: 'row' }, step(-1),
       h('div', { class: 'grow num', style: 'text-align:center' }, h('strong', {}, `${day(p.aos)}, ${hhmm(p.aos)}–${hhmm(p.los)}`)),
-      step(1), h('button', { onclick: () => jump(p.aos) }, 'Bu ana git')),
+      step(1), h('button', { onclick: () => jump(p.aos) }, 'Bu ana git'), h('button', { onclick: () => void share({ mode: 'sat', ...satRef(sat!), t: Math.max(p.aos, base - BEFORE), tab: 'sky' }) }, 'Paylaş')),
     h('p', { class: 'small muted', style: 'margin:8px 0 0' },
       p.visible
         ? `Çıplak gözle ${clock(p.visible.start)}–${clock(p.visible.end)} arasında görülebilir, bu aralıkta en çok ${num(p.visible.maxEl)}° yükselir. Hesap uydunun parlaklığını içermez; küçük uydular seçilemeyebilir.`
@@ -673,7 +706,7 @@ slider.addEventListener('change', () => (dragging = false));
 const stripBox = h('div');
 const ticks = h('div', { id: 'ticks' });
 $('bar').append(
-  h('div', { class: 'row' }, h('div', { class: 'row' }, when, nowBtn, utcBtn), h('div', { class: 'row' }, playBtn, ...rates)),
+  h('div', { class: 'row' }, h('div', { class: 'row' }, when, nowBtn, utcBtn, h('button', { title: 'Bu ekranın bağlantısını kopyalar; bağlantı seçtiğiniz konumu içerir', onclick: () => void share(currentView()) }, 'Paylaş')), h('div', { class: 'row' }, playBtn, ...rates)),
   h('div', { id: 'timeline' }, stripBox, slider, ticks),
 );
 
@@ -699,6 +732,104 @@ function drawTimeline() {
   if (now > a && now < b) marks.push(h('span', { style: pos(now), class: 'now' }, 'şimdi'));
   ticks.replaceChildren(...marks);
 }
+
+// ---------------------------------------------------------------- paylaşım
+
+const toastEl = h('div', { id: 'toast', role: 'status', hidden: true });
+document.body.append(toastEl);
+let toastTimer = 0;
+function toast(ms: number, ...kids: (Node | string)[]) {
+  toastEl.replaceChildren(...kids);
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (toastEl.hidden = true), ms);
+}
+
+/** Elle eklenen TLE'ler başkasında bulunmaz; bağlantıya konmaz. */
+const satRef = (s: Sat): Pick<LinkView, 'sat' | 'group'> => (s.group.id === 'custom' ? {} : { sat: s.id, group: s.group.id });
+
+function currentView(): LinkView {
+  const v: LinkView = { mode, ...(sat && satRef(sat)), camera: globe.viewpoint };
+  if (!live) v.t = simT;
+  if (mode === 'sat') v.tab = tab;
+  const n = mode === 'night' && night.picked();
+  if (n) Object.assign(v, satRef(n.sat), { t: n.t });
+  const p = mode === 'plan' && plan.picked();
+  if (p) v.t = p.t;
+  return v;
+}
+
+async function share(v: LinkView) {
+  if (v.mode === 'sat') {
+    const { lat, lon, alt } = station();
+    Object.assign(v, { place: { lat, lon, alt }, minEl: saved.minEl });
+  } else {
+    const { lat, lon } = saved[v.mode];
+    v.place = { lat, lon, alt: 0 };
+    if (v.mode === 'night') v.limit = saved.night.limit;
+    else if (v.mode === 'plan') Object.assign(v, { sizeKm: saved.plan.sizeKm, days: saved.plan.days, offSats: saved.plan.off });
+    else Object.assign(v, { mask: saved.gnss.mask, offSystems: saved.gnss.off, obstruction: saved.gnss.obstruction });
+  }
+  const url = location.origin + location.pathname + encodeLink(v);
+  const lost = v.sat === undefined && sat?.group.id === 'custom' ? ' Elle eklediğiniz uydu bağlantıya konamadı.' : '';
+  // Telefonda sistemin paylaşım menüsü; vazgeçilirse sessiz kal
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ title: 'Uydu İzleyici', url });
+      return;
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast(5000, `Bağlantı kopyalandı. Seçtiğiniz konumu da içerir.${lost}`);
+  } catch {
+    const box = h('input', { value: url, readonly: true, 'aria-label': 'Paylaşım bağlantısı' });
+    toast(30_000, `Bağlantıyı buradan kopyalayın; seçtiğiniz konumu da içerir.${lost}`, box);
+    box.select();
+  }
+}
+
+/** Bağlantıdaki uydu kapalı bir grupta olabilir; grup açılmadan yalnızca o uydu alınır. */
+async function openLinkedSat(v: LinkView, loaded: Promise<unknown>) {
+  await loaded;
+  if (v.sat === undefined || sat?.id === v.sat) return;
+  const find = (l?: Sat[]) => l?.find((s) => s.id === v.sat);
+  let s: Sat | undefined;
+  const g = GROUPS.find((x) => x.id === v.group && x.id !== 'custom');
+  try {
+    if (g) {
+      const d = data.get(g.id) ?? (await fetchGroup(g));
+      data.set(g.id, d);
+      s = find(d.sats);
+    }
+    if (!s && g?.id === 'visual') s = find((await fetchBright()).sats);
+  } catch {
+    // Aşağıda bildirilir
+  }
+  // Beklerken kullanıcı başka bir uydu seçmiş olabilir
+  if (saved.sat !== v.sat) return;
+  if (s) selectSat(s);
+  else {
+    toast(8000, 'Bağlantıdaki uydunun yörünge verisi bulunamadı.');
+    const mine = active.find((x) => x.id === borrowed.get('sat')?.original) ?? active[0];
+    if (mine) selectSat(mine);
+  }
+}
+
+function openLink(v: LinkView) {
+  const list = v.mode === 'night' ? night : v.mode === 'plan' ? plan : null;
+  if (v.t !== undefined && v.sat !== undefined) list?.focus(v.sat, v.t);
+  setMode(v.mode);
+  if (v.camera) globe.lookAtPoint(v.camera.lat, v.camera.lon, v.camera.dist);
+  else if (v.place) globe.lookAtPoint(v.place.lat, v.place.lon, 14);
+  // Dar ekranda paneller kapalı başlar; paylaşılan bilgi panelde
+  if (innerWidth <= 820 && (v.mode !== 'sat' || v.tab === 'sky')) mobile[1]!.click();
+  const days = v.t === undefined ? 0 : Math.abs(v.t - Date.now()) / 86400_000;
+  if (days > 5) toast(10_000, `Bağlantıdaki an ${num(days)} gün ${v.t! < Date.now() ? 'önce' : 'sonra'}; bugünkü yörünge verisiyle ${days > 30 ? 'konumlar güvenilir değildir' : 'konumlar yaklaşıktır'}.`);
+}
+addEventListener('hashchange', () => decodeLink(location.hash) && location.reload());
 
 function setPlaying(v: boolean) {
   playing = v;
@@ -942,7 +1073,9 @@ drawTimeline();
 drawTab();
 setMode('sat');
 layout();
-for (const g of GROUPS) if (on.has(g.id)) void loadGroup(g);
+if (link) openLink(link);
+const loaded = Promise.all(GROUPS.filter((g) => on.has(g.id)).map(loadGroup));
+if (link) void openLinkedSat(link, loaded);
 // Uzun süre açık kalan sayfada yörünge verisini tazele (sunucu zaten önbellekli)
 setInterval(() => {
   for (const g of GROUPS) if (on.has(g.id) && g.id !== 'custom') void loadGroup(g);

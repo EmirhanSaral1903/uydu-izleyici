@@ -22,6 +22,7 @@ interface Hooks {
   time(): number;
   /** Uyduyu seçer, saati ve kamerayı geçişe götürür */
   show(sat: Sat, t: number): void;
+  share(s: { sat: Sat; t: number }): void;
 }
 
 const LIMITS: [number, string][] = [[2, 'Çok parlak (2 kadire kadar)'], [3, 'Şehirden görünen (3)'], [4, 'Şehir dışından (4)'], [5, 'Karanlık yerden (5)']];
@@ -55,6 +56,7 @@ export function createNight(k: Hooks) {
   let picked: Sighting | null = null;
   let plot: Live | null = null;
   let passed = -1;
+  let focus: { norad: number; t: number } | null = null;
 
   const msg = h('p', { class: 'small', role: 'status', style: 'margin:12px 0 8px' });
   const note = (text: string, warn = false) => {
@@ -91,6 +93,9 @@ export function createNight(k: Hooks) {
     if (e.data.id !== request) return;
     pending = false;
     ({ night, list: all } = e.data);
+    const want = focus;
+    focus = null;
+    if (want) picked = list().find((s) => s.norad === want.norad && want.t > s.first.t - 60_000 && want.t < s.last.t + 60_000) ?? null;
     draw();
   };
   worker.onerror = () => {
@@ -133,7 +138,8 @@ export function createNight(k: Hooks) {
       h('div', { class: 'polar' }, polar.root),
       h('div', { class: 'row' },
         h('button', { onclick: () => k.show(sat, s.top.t) }, 'Haritada göster'),
-        h('button', { onclick: () => download([s], `gecis-${s.norad}.ics`) }, 'Takvime ekle')),
+        h('button', { onclick: () => download([s], `gecis-${s.norad}.ics`) }, 'Takvime ekle'),
+        h('button', { onclick: () => k.share({ sat, t: s.top.t }) }, 'Paylaş')),
     );
   }
 
@@ -222,6 +228,10 @@ export function createNight(k: Hooks) {
     close() {
       visible = false;
     },
+    /** Liste hazır olunca bu geçişi açar (paylaşılan bağlantı). */
+    focus: (norad: number, t: number) => void (focus = { norad, t }),
+    /** Açık olan geçişin uydusu ve en yüksek anı */
+    picked: () => picked && { sat: sats.get(picked.norad)!, t: picked.top.t },
     redraw: draw,
     /** Sim zamanı ilerledikçe çağrılır. */
     update(t: number) {

@@ -122,6 +122,13 @@ export class Globe {
     this.lastDir = null;
   }
 
+  /** Kameranın altındaki nokta ve Dünya'nın merkezine uzaklığı; lookAtPoint ile geri kurulur. */
+  get viewpoint(): { lat: number; lon: number; dist: number } {
+    const { x, y, z } = this.camera.position;
+    const dist = Math.hypot(x, y, z);
+    return { lat: Math.asin(y / dist) / DEG, lon: Math.atan2(-z, x) / DEG, dist };
+  }
+
   resize() {
     const { clientWidth: w, clientHeight: h } = this.canvas.parentElement!;
     if (!w || !h) return;

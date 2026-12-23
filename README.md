@@ -38,6 +38,7 @@ node scripts/fetch-data.mjs dist/data
 - Bu gece ne görünür: seçilen yerden o gece çıplak gözle görülebilecek uydular, tahmini parlaklıkları ve takvime ekleme (.ics)
 - Görüntüleme planı: seçilen yeri Sentinel-1, Sentinel-2, Landsat, Göktürk ve İMECE'nin ne zaman görüntüleyebileceği
 - GNSS görünürlüğü: GPS, Galileo, GLONASS ve BeiDou uydularından hangilerinin göründüğü, konum hassasiyetinin (DOP) gün içindeki değişimi, bina ya da dağ engelinin etkisi
+- Paylaşılabilir bağlantı: açık sekme, uydu, yer, saat ve kamera açısı adreste taşınır
 - Zaman kaydırıcısı ve 300 kata kadar hızlandırma
 - TLE yapıştırarak uydu ekleme
 
@@ -122,6 +123,10 @@ DOP, uyduların gökyüzündeki dizilişinin ölçüm hatasını kaç kat büyü
 - **Sağlık ve kod.** CelesTrak uyduların yayın kodunu ve çalışıp çalışmadığını tam vermez. Bunlar IGS'nin günlük yayın efemerisinden alınır: uydunun yayınladığı konum, yörünge verisindeki en yakın uyduyla eşleştirilir (ortanca fark 1–2 km). Dosya alınamazsa bütün uydular çalışıyor sayılır ve panel bunu yazar.
 - **Hesaba katılmayanlar.** Sinyal yansıması, atmosfer, alıcının hangi sistemleri desteklediği ve noktanın rakımı.
 
+## Paylaşılan bağlantı
+
+"Paylaş" düğmesi, ekranı `#ekran=gece&uydu=48274&yer=41.0082,28.9784&saat=…` biçiminde bir adrese yazar. `#` sonrası sunucuya gönderilmez, ama bağlantıyı alan herkes seçtiğiniz konumu görür. İstasyon adları ve elle eklenen TLE'ler bağlantıya konmaz. Açan kişinin kendi istasyonları ve ayarları, o ayarı kendisi değiştirmedikçe korunur.
+
 ## Nasıl çalışır
 
 | Yer | Görev |
@@ -132,6 +137,7 @@ DOP, uyduların gökyüzündeki dizilişinin ölçüm hatasını kaç kat büyü
 | `src/core/imaging.ts` | Algılayıcı modelleri, çekim fırsatları ve kapsama |
 | `src/core/gnss.ts` | Engel modeli, DOP, günlük gökyüzü tablosu |
 | `src/core/night.ts` | Gece sınırları, parlaklık ve görünen geçişler |
+| `src/core/link.ts` | Paylaşılan bağlantının yazılması ve okunması |
 | `src/core/ics.ts` | Takvim dosyası |
 | `src/worker/propagator.ts` | Tüm uyduların SGP4 hesabı, ayrı iş parçacığında |
 | `src/scene/` | Three.js sahnesi; ara kareleri GPU ilerletir |
