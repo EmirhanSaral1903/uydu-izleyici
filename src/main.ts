@@ -139,7 +139,9 @@ async function loadGroup(g: Group) {
     }
   }
   const d = data.get(g.id)!;
-  setGroupNote(g.id, num(d.sats.length), d.stale ? 'CelesTrak yanıt vermedi, önbellekteki eski veri kullanılıyor' : `Veri: ${day(d.time)} ${hhmm(d.time)}`, d.stale);
+  setGroupNote(g.id, num(d.sats.length), `${d.stale ? 'CelesTrak yanıt vermedi, eski veri kullanılıyor: ' : 'Veri: '}${day(d.time)} ${hhmm(d.time)}`, d.stale);
+  const newest = Math.max(...[...data].filter(([id]) => id !== 'custom').map(([, x]) => x.time));
+  if (newest > 0) source.textContent = `Yörünge verisi: CelesTrak, ${day(newest)} ${hhmm(newest)}`;
   rebuildActive();
   // Seçili uydunun daha yeni verisi geldiyse onu kullan
   const again = active.find((s) => s.id === (sat?.id ?? saved.sat));
@@ -148,6 +150,7 @@ async function loadGroup(g: Group) {
 
 // ---------------------------------------------------------------- sol panel
 
+const source = h('p', { class: 'small muted', style: 'margin-top:16px' }, 'Yörünge verisi: CelesTrak');
 const groupNotes = new Map<string, HTMLElement>();
 const groupBoxes = new Map<string, HTMLInputElement>();
 function setGroupNote(id: string, text: string, title = '', warn = false) {
@@ -282,7 +285,7 @@ $('left').append(
     ),
     tleMsg,
   ),
-  h('p', { class: 'small muted', style: 'margin-top:16px' }, 'Yörünge verisi: CelesTrak'),
+  source,
 );
 
 // ---------------------------------------------------------------- sağ panel

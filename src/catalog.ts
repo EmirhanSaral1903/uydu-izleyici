@@ -35,13 +35,30 @@ export interface GroupData {
 export const toSats = (omms: Omm[], group: Group): Sat[] =>
   omms.map((omm) => ({ id: Number(omm.NORAD_CAT_ID), name: String(omm.OBJECT_NAME), omm, group }));
 
-export async function fetchGroup(group: Group): Promise<GroupData> {
-  const res = await fetch(`${import.meta.env.BASE_URL}api/gp/${group.id}`);
+/** GitHub Pages gibi sunucusuz yayında veri derleme sırasında yazılan dosyalardan okunur. */
+const STATIC = import.meta.env.MODE === 'static';
+const STALE_AFTER = 24 * 3600_000;
+let times: Promise<Record<string, string>> | null = null;
+
+async function getJson<T>(path: string): Promise<{ body: T; headers: Headers }> {
+  const res = await fetch(import.meta.env.BASE_URL + path);
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `Sunucu hatası ${res.status}`);
-  const omms = (await res.json()) as Omm[];
+  return { body: (await res.json()) as T, headers: res.headers };
+}
+
+export async function fetchGroup(group: Group): Promise<GroupData> {
+  if (STATIC) {
+    times ??= getJson<Record<string, string>>('data/times.json').then((r) => r.body);
+    // Bir sonraki tazelemede ya da hatadan sonra yeniden okunsun
+    setTimeout(() => (times = null), 60_000);
+    const [{ body }, t] = await Promise.all([getJson<Omm[]>(`data/${group.id}.json`), times]);
+    const time = Date.parse(t[group.id] ?? '') || 0;
+    return { sats: toSats(body, group), time, stale: Date.now() - time > STALE_AFTER };
+  }
+  const { body, headers } = await getJson<Omm[]>(`api/gp/${group.id}`);
   return {
-    sats: toSats(omms, group),
-    time: Date.parse(res.headers.get('X-Data-Time') ?? '') || Date.now(),
-    stale: res.headers.get('X-Data-Stale') === '1',
+    sats: toSats(body, group),
+    time: Date.parse(headers.get('X-Data-Time') ?? '') || Date.now(),
+    stale: headers.get('X-Data-Stale') === '1',
   };
 }

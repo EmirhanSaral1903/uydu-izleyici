@@ -2,6 +2,8 @@
 
 Uyduların canlı konumunu 3B Dünya üzerinde gösteren, seçtiğiniz yer istasyonu için geçiş saatlerini hesaplayan web uygulaması. Three.js, TypeScript ve SGP4 (`satellite.js`) ile yazıldı.
 
+**[Canlı demo](https://emirhansaral1903.github.io/uydu-izleyici/)**
+
 ![Ekran görüntüsü](docs/ekran.jpg)
 
 ## Çalıştırma
@@ -13,7 +15,18 @@ npm install
 npm run dev
 ```
 
-Üretim için `npm run build`, ardından `npm start` (varsayılan adres `http://127.0.0.1:4173`; `HOST` ve `PORT` ortam değişkenleriyle değişir). Uygulama veriyi kendi sunucusundan aldığı için `dist` klasörünü tek başına statik bir siteye koymak yetmez.
+Üretim için `npm run build`, ardından `npm start` (varsayılan adres `http://127.0.0.1:4173`; `HOST` ve `PORT` ortam değişkenleriyle değişir).
+
+### Yayın
+
+Canlı demo GitHub Pages'te, sunucusuz çalışır. `.github/workflows/pages.yml` her push'ta ve 4 saatte bir testleri çalıştırır, CelesTrak verisini `dist/data` içine indirir ve siteyi yeniler. CelesTrak yanıt vermezse önceki yayındaki veri kullanılır. GitHub, 60 gün hareketsiz kalan depolarda zamanlanmış akışları durdurur; o durumda Actions sayfasından yeniden açmak gerekir.
+
+Aynı derlemeyi elle almak için:
+
+```
+npm run build:static -- --base=/uydu-izleyici/
+node scripts/fetch-data.mjs dist/data
+```
 
 ## Neler yapar
 

@@ -1,0 +1,51 @@
+// Statik yayın için CelesTrak verisini dosyaya yazar.
+//   node scripts/fetch-data.mjs <çıktı klasörü> [önceki yayının adresi]
+// CelesTrak bir grubu vermezse önceki yayındaki kopya, kendi tarihiyle kullanılır.
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createCelestrak, GROUPS } from '../server/celestrak.mjs';
+
+const [out, previous] = process.argv.slice(2);
+if (!out) throw new Error('Kullanım: node scripts/fetch-data.mjs <çıktı klasörü> [önceki yayının adresi]');
+
+const cacheDir = join(fileURLToPath(new URL('..', import.meta.url)), '.cache', 'celestrak');
+const api = createCelestrak({ cacheDir });
+
+async function fromPrevious(path) {
+  if (!previous) return null;
+  try {
+    const res = await fetch(new URL(`data/${path}`, previous), { signal: AbortSignal.timeout(30_000) });
+    return res.ok ? await res.text() : null;
+  } catch {
+    return null;
+  }
+}
+
+await mkdir(out, { recursive: true });
+const oldTimes = JSON.parse((await fromPrevious('times.json')) ?? '{}');
+const times = {};
+const missing = [];
+// Sırayla: CelesTrak'a eşzamanlı yük bindirme
+for (const g of GROUPS) {
+  let body;
+  try {
+    const r = await api.get(g);
+    body = r.body;
+    times[g] = new Date(r.time).toISOString();
+  } catch (err) {
+    console.warn(`${g}: ${err.message}`);
+    body = await fromPrevious(`${g}.json`);
+    if (!body || !oldTimes[g]) {
+      missing.push(g);
+      continue;
+    }
+    JSON.parse(body);
+    times[g] = oldTimes[g];
+  }
+  await writeFile(join(out, `${g}.json`), body);
+  console.log(`${g}: ${JSON.parse(body).length} uydu, ${times[g]}`);
+}
+await writeFile(join(out, 'times.json'), JSON.stringify(times));
+// Eksik veriyle yayımlamak yerine dur; önceki yayın yerinde kalır.
+if (missing.length) throw new Error(`Veri alınamadı: ${missing.join(', ')}`);
