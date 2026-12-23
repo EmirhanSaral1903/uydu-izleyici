@@ -46,6 +46,15 @@ async function getJson<T>(path: string): Promise<{ body: T; headers: Headers }> 
   return { body: (await res.json()) as T, headers: res.headers };
 }
 
+/** Bir GNSS uydusunun yayın kodu ve sağlığı; `km`: yayınladığı konumla yörünge verisi arasındaki fark */
+export interface GnssStatus {
+  id: string;
+  norad: number;
+  healthy: boolean;
+  km: number;
+}
+export const fetchGnssStatus = async () => (await getJson<GnssStatus[]>(STATIC ? 'data/gnss-status.json' : 'api/gp/gnss-status')).body;
+
 async function fetchOmms(id: string): Promise<{ omms: Omm[]; time: number; stale: boolean }> {
   if (STATIC) {
     times ??= getJson<Record<string, string>>('data/times.json').then((r) => r.body);

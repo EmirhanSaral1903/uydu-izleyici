@@ -3,6 +3,7 @@ import { cumulativeCoverage, isRadar, SENSORS, type Opportunity, type Target } f
 import type { Station } from '../core/orbit';
 import type { PlanReply, PlanRequest } from '../worker/planner';
 import { clock, day, h, hhmm, num } from './dom';
+import { createPlace } from './place';
 
 export interface PlanSettings extends Target {
   days: number;
@@ -33,39 +34,22 @@ export function createPlan(k: Hooks) {
   let picked: Opportunity | null = null;
   let missing: string[] = [];
 
-  const lat = h('input', { type: 'number', step: 'any', min: '-85', max: '85', 'aria-label': 'Hedef enlem' });
-  const lon = h('input', { type: 'number', step: 'any', min: '-180', max: '180', 'aria-label': 'Hedef boylam' });
-  const place = h('select', { 'aria-label': 'Hedef' });
   const msg = h('p', { class: 'small', role: 'status', style: 'margin:12px 0 8px' });
   const out = h('div');
   const option = (v: number, text: string, cur: number) => h('option', { value: String(v), selected: v === cur }, text);
   const size = h('select', { 'aria-label': 'Alan' }, ...[0, 25, 50, 100, 200, 300].map((v) => option(v, v ? `${v} × ${v} km alan` : 'Tek nokta', set.sizeKm)));
   const days = h('select', { 'aria-label': 'Süre' }, ...[3, 7, 14].map((v) => option(v, `${v} gün`, set.days)));
 
-  function moveTo(la: number, lo: number) {
-    set.lat = la;
-    set.lon = lo;
-    sync();
-    run();
-  }
-  function sync() {
-    lat.value = set.lat.toFixed(4);
-    lon.value = set.lon.toFixed(4);
-    const at = k.stations().find((s) => Math.abs(s.lat - set.lat) < 1e-4 && Math.abs(s.lon - set.lon) < 1e-4);
-    place.replaceChildren(...k.stations().map((s) => h('option', { value: s.id }, s.name)), h('option', { value: '' }, 'Başka bir nokta'));
-    place.value = at?.id ?? '';
-  }
-  place.addEventListener('change', () => {
-    const s = k.stations().find((x) => x.id === place.value);
-    if (s) moveTo(s.lat, s.lon);
+  const place = createPlace({
+    value: set,
+    stations: k.stations,
+    pickGround: k.pickGround,
+    changed: () => void run(),
+    message(text, warn) {
+      msg.className = warn ? 'small warn' : 'small';
+      msg.textContent = text;
+    },
   });
-  for (const f of [lat, lon]) {
-    f.addEventListener('change', () => {
-      const [la, lo] = [lat.valueAsNumber, lon.valueAsNumber];
-      if (Math.abs(la) <= 85 && Math.abs(lo) <= 180) moveTo(la, lo);
-      else fail('Enlem −85 ile 85, boylam −180 ile 180 arasında olmalı.');
-    });
-  }
   size.addEventListener('change', () => ((set.sizeKm = Number(size.value)), run()));
   days.addEventListener('change', () => ((set.days = Number(days.value)), run()));
 
@@ -179,15 +163,7 @@ export function createPlan(k: Hooks) {
   const root = h('div', {},
     h('h2', {}, 'Görüntüleme planı'),
     h('p', { class: 'small muted', style: 'margin:4px 0 12px' }, 'Seçtiğiniz yeri hangi uydu ne zaman görüntüleyebilir?'),
-    h('div', { class: 'row' }, place, h('button', {
-      style: 'white-space:nowrap',
-      onclick: () => {
-        msg.className = 'small';
-        msg.textContent = 'Dünya üzerinde bir noktaya tıklayın.';
-        k.pickGround((p) => moveTo(p.lat, p.lon));
-      },
-    }, 'Haritadan seç')),
-    h('div', { class: 'row', style: 'margin-top:6px' }, lat, lon),
+    place.root,
     h('div', { class: 'row', style: 'margin-top:6px' }, size, days),
     h('div', { class: 'sensors' }, ...boxes),
     msg,
@@ -199,7 +175,7 @@ export function createPlan(k: Hooks) {
     root,
     /** Panel açıldığında çağrılır; istasyonlar değişmiş olabilir. */
     open() {
-      sync();
+      place.sync();
       void run();
     },
     redraw() {

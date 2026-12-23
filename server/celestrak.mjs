@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
+import { fetchGnssStatus } from './gnss.mjs';
 
 const zip = promisify(gzip);
 
@@ -20,7 +21,9 @@ const QUERIES = {
   starlink: ['GROUP=starlink'],
   oneweb: ['GROUP=oneweb'],
 };
-export const GROUPS = Object.keys(QUERIES);
+// CelesTrak'tan değil IGS yayın efemerisinden türetilir: sinyal kodu ve sağlık
+const STATUS = 'gnss-status';
+export const GROUPS = [...Object.keys(QUERIES), STATUS];
 
 // CelesTrak veriyi yaklaşık 2 saatte bir yeniler ve daha sık indirenleri engeller.
 const MAX_AGE = 2 * 3600_000;
@@ -53,9 +56,15 @@ export function createCelestrak({ cacheDir, fetchImpl = fetch, now = Date.now })
   }
 
   async function download(group) {
-    const parts = [];
-    for (const q of QUERIES[group]) parts.push(await query(q));
-    const body = parts.length === 1 ? parts[0] : JSON.stringify(parts.flatMap((p) => JSON.parse(p)));
+    let body;
+    if (group === STATUS) {
+      const omms = JSON.parse((await get('gnss')).body);
+      body = JSON.stringify(await fetchGnssStatus(omms, { now: now(), fetchImpl }));
+    } else {
+      const parts = [];
+      for (const q of QUERIES[group]) parts.push(await query(q));
+      body = parts.length === 1 ? parts[0] : JSON.stringify(parts.flatMap((p) => JSON.parse(p)));
+    }
     await mkdir(cacheDir, { recursive: true });
     const file = join(cacheDir, `${group}.json`);
     await writeFile(`${file}.tmp`, body);
@@ -84,7 +93,7 @@ export function createCelestrak({ cacheDir, fetchImpl = fetch, now = Date.now })
 
   /** /api/gp/<grup> isteğini yanıtlar; başka bir yol ise false döner. */
   async function handle(req, res) {
-    const m = /^\/api\/gp\/([a-z]+)$/.exec((req.url ?? '').split('?')[0]);
+    const m = /^\/api\/gp\/([a-z-]+)$/.exec((req.url ?? '').split('?')[0]);
     if (!m) return false;
     const send = (code, body, headers = {}) => {
       res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ...headers });

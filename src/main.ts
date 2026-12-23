@@ -20,6 +20,7 @@ import { parseTle } from './core/tle';
 import { Globe, type Layers } from './scene/globe';
 import { loadSaved, save } from './store';
 import { SENSORS, swathEdges } from './core/imaging';
+import { createGnss } from './ui/gnss';
 import { createPlan } from './ui/plan';
 import { dopplerPlot, passStrip, polarPlot, type Live } from './ui/charts';
 import { $, clock, day, duration, h, hhmm, num, setUtc } from './ui/dom';
@@ -335,7 +336,7 @@ const satView = h('div', {},
   body,
 );
 
-let mode: 'sat' | 'plan' = 'sat';
+let mode: Globe['view'] = 'sat';
 const plan = createPlan({
   settings: saved.plan,
   save: persist,
@@ -358,16 +359,49 @@ const plan = createPlan({
     jump(o.t);
   },
 });
-const modes = ([['sat', 'Uydu'], ['plan', 'Görüntüleme planı']] as const).map(([id, text]) => h('button', { role: 'tab', onclick: () => setMode(id) }, text));
-$('right').append(h('div', { class: 'tabs modes', role: 'tablist' }, ...modes), satView, plan.root);
+/** Uyduları yörüngeleriyle birlikte, noktanın biraz yanından gösterir. */
+const gnssCamera = () => globe.lookAtPoint(saved.gnss.lat - Math.sign(saved.gnss.lat || 1) * 25, saved.gnss.lon + 35, 110);
+const gnss = createGnss({
+  settings: saved.gnss,
+  save: persist,
+  stations: () => saved.stations,
+  async sats() {
+    const g = GROUPS.find((x) => x.id === 'gnss')!;
+    let d = data.get(g.id);
+    if (!d) data.set(g.id, (d = await fetchGroup(g)));
+    return d.sats;
+  },
+  pickGround(done) {
+    globe.lookAtPoint(saved.gnss.lat, saved.gnss.lon, 16);
+    startGroundPick((p) => {
+      done(p);
+      gnssCamera();
+    });
+  },
+  tip,
+  jump,
+  time: () => simT,
+  show: (o, list) => globe.setGnss(o, list),
+});
+const modes = ([['sat', 'Uydu'], ['plan', 'Görüntüleme'], ['gnss', 'GNSS']] as const).map(([id, text]) => h('button', { role: 'tab', onclick: () => setMode(id) }, text));
+$('right').append(h('div', { class: 'tabs modes', role: 'tablist' }, ...modes), satView, plan.root, gnss.root);
 
 function setMode(m: typeof mode) {
+  const from = mode;
   mode = m;
-  modes.forEach((b, i) => b.setAttribute('aria-selected', String((i === 1) === (m === 'plan'))));
+  modes.forEach((b, i) => b.setAttribute('aria-selected', String((['sat', 'plan', 'gnss'] as const)[i] === m)));
   satView.hidden = m !== 'sat';
   plan.root.hidden = m !== 'plan';
-  globe.planMode = m === 'plan';
+  gnss.root.hidden = m !== 'gnss';
+  globe.view = m;
   stopGroundPick();
+  if (m === 'gnss') {
+    gnss.open();
+    if (from !== 'gnss') gnssCamera();
+  } else {
+    gnss.close();
+    if (from === 'gnss' && m === 'sat') globe.lookAtPoint(saved.gnss.lat, saved.gnss.lon, 26);
+  }
   if (m === 'plan') {
     plan.open();
     globe.lookAtPoint(saved.plan.lat, saved.plan.lon, Math.min(globe.camera.position.length(), 14));
@@ -605,6 +639,7 @@ const utcBtn = h('button', {
     drawTimeline();
     drawTab();
     plan.redraw();
+    gnss.redraw();
   },
 });
 const drawUtc = () => (utcBtn.textContent = saved.utc ? 'UTC' : 'Yerel saat');
@@ -739,6 +774,7 @@ function tick() {
   if (!dragging) slider.value = String((simT - base + BEFORE) / 10_000);
   timelineStrip?.update(simT);
   for (const l of liveParts) l.update(simT);
+  gnss.update(simT);
   if (!rec || !sat) return;
 
   const age = Math.abs(simT - epochMs(rec)) / 86400_000;
@@ -831,7 +867,7 @@ addEventListener('keydown', (e) => {
 
 // ---------------------------------------------------------------- dar ekran
 
-const mobile = ([['left', 'Uydular'], ['right', 'Seçili uydu']] as const).map(([id, text]) =>
+const mobile = ([['left', 'Uydular'], ['right', 'Hesaplamalar']] as const).map(([id, text]) =>
   h('button', {
     'aria-pressed': 'false',
     onclick: () => {

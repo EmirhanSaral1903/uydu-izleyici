@@ -36,6 +36,7 @@ node scripts/fetch-data.mjs dist/data
 - 48 saatlik geçiş listesi, gökyüzü grafiği ve çıplak gözle görülebilen aralıklar
 - Birden fazla istasyonun geçişlerini karşılaştırma; istasyonu haritadan seçme
 - Görüntüleme planı: seçilen yeri Sentinel-1, Sentinel-2, Landsat, Göktürk ve İMECE'nin ne zaman görüntüleyebileceği
+- GNSS görünürlüğü: GPS, Galileo, GLONASS ve BeiDou uydularından hangilerinin göründüğü, konum hassasiyetinin (DOP) gün içindeki değişimi, bina ya da dağ engelinin etkisi
 - Zaman kaydırıcısı ve 300 kata kadar hızlandırma
 - TLE yapıştırarak uydu ekleme
 
@@ -59,6 +60,12 @@ Tepesi 0,05°'nin altında kalan, ufku sıyıran geçişler karşılaştırmaya 
 - Çekilen 54 sahnenin 54'ü planda da var (zaman farkı 20 saniyenin altında).
 - Sentinel-2B, Sentinel-2C ve Landsat 9 için planlanan her geçişte gerçekten çekim yapılmış.
 - Diğer uydular her geçişte çekmez. Sentinel-1 bir programa göre çalışır, Sentinel-2A bu dönemde eşlerinin yaklaşık üçte biri kadar sahne üretti. Landsat 8'in 11–22 Aralık arasında katalogda hiç sahnesi yoktu; nedeni bulunamadı, bu yüzden planda kapalı başlar.
+
+**GNSS, gerçek alıcı kaydıyla.** `tests/gnss-obs.json`, İTÜ'deki IGS istasyonu ISTA'nın 21 Aralık 2026 kaydından 5 dakikada bir alınmış 287 anı içerir.
+
+- Alıcının izlediği 8.384 uydu gözleminin tamamı hesapta da ufkun üstünde. Tek istisna, yörünge verisi yaklaşık olan iki GLONASS uydusunun 3 gözlemi; onlarda fark 3°'nin altında.
+- 15° üstünde beklenen 3.752 GPS ve GLONASS gözleminin 3.733'ünü (%99,5) alıcı da izlemiş. Bu iki sistemle hesaplanan PDOP, alıcının izlediği uydularla bulunandan en çok 0,09 farklı; alıcının kesintiye uğradığı bir an karşılaştırma dışı.
+- Galileo ve BeiDou için ters yönde karşılaştırma yapılamadı: bu alıcı Galileo'yu yaklaşık 30° altında, BeiDou'nun C30 ve sonrasını hiç izlemiyor.
 
 **Sınırlar**
 
@@ -84,6 +91,16 @@ Bir nokta, uydunun uçuş yönüne dik düzleme girdiği anda görülür. Plan b
 
 Optik çekim için Güneş'in hedefte en az 5° yüksekte olması istenir. Bulut, çekim programı ve uydunun çalışır durumda olup olmadığı hesaba katılmaz. Sentinel-1A, 29 Haziran 2026'da görevden çıktığı için listede yok.
 
+## GNSS görünürlüğü
+
+![GNSS görünürlüğü](docs/gnss.jpg)
+
+DOP, uyduların gökyüzündeki dizilişinin ölçüm hatasını kaç kat büyüttüğünü gösterir; küçük olan iyidir. Hesapta üç konum bilinmeyeni ve her sistem için ayrı bir alıcı saati vardır. PDOP 2'ye kadar "çok iyi", 5'e kadar "iyi", 10'a kadar "orta" sayılır.
+
+- **Engel.** Cadde ve tek yöndeki bina, uzun ve düz bir duvar gibi modellenir: tepesi tam karşıda en yüksek, yanlara doğru alçalır. Avlu her yönde aynı yüksekliktedir. Gerçek bina planı ve arazi kullanılmaz.
+- **Sağlık ve kod.** CelesTrak uyduların yayın kodunu ve çalışıp çalışmadığını tam vermez. Bunlar IGS'nin günlük yayın efemerisinden alınır: uydunun yayınladığı konum, yörünge verisindeki en yakın uyduyla eşleştirilir (ortanca fark 1–2 km). Dosya alınamazsa bütün uydular çalışıyor sayılır ve panel bunu yazar.
+- **Hesaba katılmayanlar.** Sinyal yansıması, atmosfer, alıcının hangi sistemleri desteklediği ve noktanın rakımı.
+
 ## Nasıl çalışır
 
 | Yer | Görev |
@@ -92,9 +109,11 @@ Optik çekim için Güneş'in hedefte en az 5° yüksekte olması istenir. Bulut
 | `src/core/passes.ts` | Geçiş arama: yükselimin tepelerini bulur, eşik geçişlerini ikiye bölerek çözer |
 | `src/core/footprint.ts` | Görüş alanı sınırı, WGS84 elipsoidi üzerinde |
 | `src/core/imaging.ts` | Algılayıcı modelleri, çekim fırsatları ve kapsama |
+| `src/core/gnss.ts` | Engel modeli, DOP, günlük gökyüzü tablosu |
 | `src/worker/propagator.ts` | Tüm uyduların SGP4 hesabı, ayrı iş parçacığında |
 | `src/scene/` | Three.js sahnesi; ara kareleri GPU ilerletir |
 | `server/celestrak.mjs` | CelesTrak verisini 2 saat önbellekte tutar |
+| `server/gnss.mjs` | GNSS yayın efemerisini okur, uydu kodunu ve sağlığını bulur |
 
 Veri TLE değil OMM/JSON olarak alınır, çünkü yeni katalog numaraları klasik TLE'nin 5 hanesine sığmıyor. CelesTrak sık indirmeyi engellediği için önbellek süresini kısaltmayın.
 
@@ -104,7 +123,7 @@ Veri TLE değil OMM/JSON olarak alınır, çünkü yeni katalog numaraları klas
 npm test
 ```
 
-Gerçek çekim listesini yenilemek için `node scripts/scenes.mjs`. Skyfield referansını yenilemek için, uygulama CelesTrak verisini en az bir kez indirdikten sonra:
+Gerçek çekim listesini yenilemek için `node scripts/scenes.mjs`, GNSS alıcı kaydı için `node scripts/gnss-obs.mjs 2026-12-21`. Skyfield referansını yenilemek için, uygulama CelesTrak verisini en az bir kez indirdikten sonra:
 
 ```
 py -3.12 -m venv .venv
@@ -114,4 +133,4 @@ py -3.12 -m venv .venv
 
 ## Kaynaklar
 
-Yörünge verisi [CelesTrak](https://celestrak.org). Dünya dokuları [three-globe](https://github.com/vasturiano/three-globe) paketinden (MIT).
+Yörünge verisi [CelesTrak](https://celestrak.org). GNSS yayın efemerisi ve ISTA alıcı kaydı [IGS](https://igs.org), [BKG](https://igs.bkg.bund.de) sunucusundan. Dünya dokuları [three-globe](https://github.com/vasturiano/three-globe) paketinden (MIT).

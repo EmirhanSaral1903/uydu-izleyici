@@ -34,8 +34,8 @@ export class Globe {
   readonly controls: OrbitControls;
   layers: Layers = { orbit: true, track: true, footprint: true };
   follow = false;
-  /** Görüntüleme planı açıkken görüş alanı ve istasyon bağlantısı çizilmez. */
-  planMode = false;
+  /** Hangi panel açık: planda görüş alanı, GNSS'te seçili uydunun hiçbir çizimi gösterilmez. */
+  view: 'sat' | 'plan' | 'gnss' = 'sat';
 
   private scene = new THREE.Scene();
   /** TEME'de sabit nesneler; GMST kadar döndürülür. */
@@ -51,6 +51,10 @@ export class Globe {
   private cone: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private stationDots: THREE.Points;
   private plan = new THREE.Group();
+  private gnss = new THREE.Group();
+  private gnssRays = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false }));
+  private gnssDots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 7, sizeAttenuation: false, vertexColors: true, depthWrite: false }));
+  private gnssOrigin = dots('#ffffff', 11, false);
   private area = line(4 * (GRID - 1) + 1, '#ffffff', 1);
   private target = dots('#ffffff', 9, false);
   private swath: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -89,7 +93,14 @@ export class Globe {
     this.swath.frustumCulled = false;
     this.plan.add(this.swath, ...this.edges, this.area, this.target);
     this.plan.visible = false;
-    this.scene.add(this.plan);
+    this.gnssRays.frustumCulled = this.gnssDots.frustumCulled = false;
+    this.gnssDots.material.size *= this.renderer.getPixelRatio();
+    // Kare yerine yuvarlak nokta
+    this.gnssDots.material.onBeforeCompile = (m) => {
+      m.fragmentShader = m.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  if (length(gl_PointCoord - 0.5) > 0.5) discard;');
+    };
+    this.gnss.add(this.gnssRays, this.gnssDots, this.gnssOrigin);
+    this.scene.add(this.plan, this.gnss);
 
     this.inertial.add(createStars(), this.points, this.orbit);
     this.scene.add(this.earth.earth, this.earth.air, this.inertial, this.track, this.rim, this.cone, this.link, this.stationDots, this.marker);
@@ -181,6 +192,38 @@ export class Globe {
     pos.needsUpdate = true;
   }
 
+  /** Alıcı ve GNSS uyduları (ECEF, km); görünenlere ışın çizilir. */
+  setGnss(origin: { lat: number; lon: number }, sats: { p: Vec3; color: string; visible: boolean }[]) {
+    const o = toScene(stationFrame({ ...origin, alt: 0 }).p).multiplyScalar(1.003);
+    setPoint(this.gnssOrigin, o);
+    const [rays, rayColors, pos, colors]: number[][] = [[], [], [], []];
+    const c = new THREE.Color();
+    for (const s of sats) {
+      const p = toScene(s.p).toArray();
+      c.set(s.visible ? s.color : '#5b616d');
+      pos!.push(...p);
+      colors!.push(c.r, c.g, c.b);
+      if (!s.visible) continue;
+      rays!.push(...o.toArray(), ...p);
+      rayColors!.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    }
+    const put = (g: THREE.BufferGeometry, k: string, v: number[]) => {
+      const old = g.getAttribute(k) as THREE.BufferAttribute | undefined;
+      if (old?.array.length === v.length) {
+        (old.array as Float32Array).set(v);
+        old.needsUpdate = true;
+      } else {
+        // Boyutu değişen tampon GPU'da yeniden kurulmalı
+        g.dispose();
+        g.setAttribute(k, new THREE.Float32BufferAttribute(v, 3));
+      }
+    };
+    put(this.gnssRays.geometry, 'position', rays!);
+    put(this.gnssRays.geometry, 'color', rayColors!);
+    put(this.gnssDots.geometry, 'position', pos!);
+    put(this.gnssDots.geometry, 'color', colors!);
+  }
+
   /** Görüntülenen şeridin sol ve sağ kenarı (ECEF, km); null şeridi kaldırır. */
   setSwath(edges: [Vec3, Vec3][] | null) {
     const show = !!edges && edges.length > 1;
@@ -205,18 +248,19 @@ export class Globe {
     if (this.frame) this.points.material.uniforms.uDt!.value = clampDt((t - this.frame.t) / 1000);
 
     const sat = this.rec ? ecefState(this.rec, t) : null;
-    const on = !!sat;
+    const on = !!sat && this.view !== 'gnss';
     this.marker.visible = on;
     this.orbit.visible = on && this.layers.orbit;
     this.track.visible = on && this.layers.track;
-    const foot = this.layers.footprint && !this.planMode;
-    this.plan.visible = this.planMode;
+    const foot = this.layers.footprint && this.view === 'sat';
+    this.plan.visible = this.view === 'plan';
+    this.gnss.visible = this.view === 'gnss';
     this.rim.visible = this.cone.visible = on && foot;
     this.earth.uniforms.uFoot.value = on && foot ? 1 : 0;
     this.link.visible = false;
 
     let satPos: THREE.Vector3 | null = null;
-    if (sat && this.rec) {
+    if (sat && on && this.rec) {
       satPos = toScene(sat.r);
       setPoint(this.marker, satPos);
       if (foot) {
@@ -236,7 +280,7 @@ export class Globe {
       }
       this.updatePaths(t);
       const st = this.stations.find((s) => s.s.id === this.stationId);
-      if (st && !this.planMode) {
+      if (st && this.view === 'sat') {
         const f = stationFrame(st.s);
         const d = { x: sat.r.x - f.p.x, y: sat.r.y - f.p.y, z: sat.r.z - f.p.z };
         const sinEl = (d.x * f.up.x + d.y * f.up.y + d.z * f.up.z) / Math.hypot(d.x, d.y, d.z);
