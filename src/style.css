@@ -27,6 +27,7 @@ body { margin: 0; height: 100dvh; overflow: hidden; }
 #labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .label { position: absolute; font-size: 12px; white-space: nowrap; color: #d5d8de; text-shadow: 0 0 3px #000, 0 1px 3px #000; }
 .label.sat { font-size: 13px; font-weight: 600; color: #fff; }
+.label.sat.other { color: #f0905c; }
 .label.station:not(.current) { opacity: 0.7; }
 
 .panel { position: fixed; background: var(--surface); overflow: auto; scrollbar-width: thin; scrollbar-color: #3b404b transparent; }

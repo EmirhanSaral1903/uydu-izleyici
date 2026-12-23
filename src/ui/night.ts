@@ -125,7 +125,7 @@ export function createNight(k: Hooks) {
   function detail(s: Sighting): HTMLElement {
     const sat = sats.get(s.norad)!;
     const site = { id: '', name: '', lat: set.lat, lon: set.lon, alt: 0 };
-    const pts = samplePass(makeSatrec(sat.omm), site, { aos: s.first.t, los: s.last.t }, 2000).map((p) => ({ ...p, visible: false }));
+    const pts = samplePass(makeSatrec(sat.omm), site, { aos: s.first.t, los: s.last.t }, 2000, false).map((p) => ({ ...p, visible: false }));
     const polar = polarPlot(pts, k.tip);
     plot = polar;
     polar.update(k.time());

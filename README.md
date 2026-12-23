@@ -39,6 +39,7 @@ node scripts/fetch-data.mjs dist/data
 - Görüntüleme planı: seçilen yeri Sentinel-1, Sentinel-2, Landsat, Göktürk ve İMECE'nin ne zaman görüntüleyebileceği
 - GNSS görünürlüğü: GPS, Galileo, GLONASS ve BeiDou uydularından hangilerinin göründüğü, konum hassasiyetinin (DOP) gün içindeki değişimi, bina ya da dağ engelinin etkisi
 - Paylaşılabilir bağlantı: açık sekme, uydu, yer, saat ve kamera açısı adreste taşınır
+- Yakın geçişler: seçili uydunun önümüzdeki günlerde hangi uydulara ne kadar yaklaşacağı
 - Zaman kaydırıcısı ve 300 kata kadar hızlandırma
 - TLE yapıştırarak uydu ekleme
 
@@ -53,7 +54,7 @@ node scripts/fetch-data.mjs dist/data
 | Uzaklık değişim hızı | 5 m/s |
 | Geçiş başı, tepesi, sonu | 2 sn |
 
-Tepesi 0,05°'nin altında kalan, ufku sıyıran geçişler karşılaştırmaya girmez.
+Tepesi 0,05°'nin altında kalan, ufku sıyıran geçişler karşılaştırmaya girmez. Bu karşılaştırma kırılmasız (geometrik) yükselimle yapılır; uygulamanın gösterdiği yükselime eklenen kırılma ayrıca Skyfield'in değerleriyle sınanır (fark 0,002°'nin altında).
 
 **Heavens-Above ile elle karşılaştırma.** 23–24 Aralık 2026, İstanbul, ISS, 10° üstü: 12 geçişin 12'si bulundu, başlangıç ve bitişler en çok 1 saniye farklı. Bir görünürlük farkı var: 23 Aralık 04:55 UTC geçişini Heavens-Above görünür sayıyor, bu uygulama saymıyor. O sırada Güneş ufkun 5,5° altında, buradaki eşik ise 6°.
 
@@ -78,10 +79,19 @@ Tepesi 0,05°'nin altında kalan, ufku sıyıran geçişler karşılaştırmaya 
 - 15° üstünde beklenen 3.752 GPS ve GLONASS gözleminin 3.733'ünü (%99,5) alıcı da izlemiş. Bu iki sistemle hesaplanan PDOP, alıcının izlediği uydularla bulunandan en çok 0,09 farklı; alıcının kesintiye uğradığı bir an karşılaştırma dışı.
 - Galileo ve BeiDou için ters yönde karşılaştırma yapılamadı: bu alıcı Galileo'yu yaklaşık 30° altında, BeiDou'nun C30 ve sonrasını hiç izlemiyor.
 
+**Yakın geçişler, SOCRATES ile.** 23 Aralık 2026 tarihli [CelesTrak SOCRATES](https://celestrak.org/SOCRATES/) listesinden, iki uydunun da aynı yörünge verisiyle hesaplandığı 3.244 yaklaşma denendi.
+
+- 3.244'ünün tamamı bulundu. Uzaklık farkı ortanca 0,3 m, en çok 11 m; zaman farkı en çok 0,01 saniye.
+- Ters yönde: yörünge verisi aynı olan 169 uydunun (Starlink dışı) başka takımlara 3 günde yaptığı 106 yaklaşmanın 106'sı SOCRATES'te de var.
+- SOCRATES aynı takımın çalışan uydularını (Starlink–Starlink gibi) birbiriyle taramaz; burada onlar da listelenir.
+- Bu, hesabın doğrulamasıdır; verinin değil. Yörünge verisi tazelendiğinde UUİ ile COSMOS 1174'ün yaklaşması 1,5 km'den 10,7 km'ye çıktı.
+
+116 yaklaşma `tests/approaches.json` içinde otomatik testte kullanılır.
+
 **Sınırlar**
 
 - Gece listesindeki parlaklık bir tahmindir. Uydu yaygın yansıtan bir küre sayılır; duruşu, parlamalar ve ufka yakın hava sönümü hesaba katılmaz.
-- Yükselim geometriktir; ufka yakın yaklaşık 0,5°'yi bulan atmosferik kırılma eklenmez.
+- "Uydu" sekmesindeki yükselim ve geçiş saatleri, ufukta yaklaşık 0,5°'yi bulan atmosferik kırılmayı 10 °C ve 1010 mbar için içerir. Gece listesi ve GNSS yükselimi geometriktir; gece sınırı olan 10°'de fark 0,1°'dir.
 - Yörünge verisi eskidikçe hata büyür. Alçak yörüngede birkaç günden eski veriyle geçiş saatleri kayabilir; uygulama verinin yaşını gösterir.
 - "Çıplak gözle görülebilir" yalnızca ışık koşuluna, yükselime (10° üstü) ve uzaklığa (2.500 km altı) bakar. Uydunun parlaklığını ve hava durumunu bilmez.
 - Arka plandaki yıldızlar süs amaçlıdır.
@@ -123,6 +133,16 @@ DOP, uyduların gökyüzündeki dizilişinin ölçüm hatasını kaç kat büyü
 - **Sağlık ve kod.** CelesTrak uyduların yayın kodunu ve çalışıp çalışmadığını tam vermez. Bunlar IGS'nin günlük yayın efemerisinden alınır: uydunun yayınladığı konum, yörünge verisindeki en yakın uyduyla eşleştirilir (ortanca fark 1–2 km). Dosya alınamazsa bütün uydular çalışıyor sayılır ve panel bunu yazar.
 - **Hesaba katılmayanlar.** Sinyal yansıması, atmosfer, alıcının hangi sistemleri desteklediği ve noktanın rakımı.
 
+## Yakın geçişler
+
+![Yakın geçişler](docs/yaklasma.jpg)
+
+Seçili uydu, uygulamanın bildiği bütün uydularla (yaklaşık 13.800) karşılaştırılır. İki uydunun arası ne hızlarının toplamından çabuk kapanabilir ne de yerçekiminin izin verdiğinden çabuk yön değiştirebilir; uzaktayken bu süre atlanır, yakındayken en yakın an ikiye bölmeyle bulunur.
+
+- **Çarpışma uyarısı değildir.** Açık yörünge verisinin hatası günde birkaç kilometreyi bulabilir, uydular manevra yapar. Çarpışma olasılığı hesaplanmaz.
+- **Enkaz parçaları taranmaz.** Listede yalnızca açılabilen gruplar ile parlak roket gövdeleri ve COSMOS uyduları vardır.
+- **Yan yana uçanlar** (kenetli modüller, saniyede 100 metreden yavaş yaklaşanlar) tabloya girmez.
+
 ## Paylaşılan bağlantı
 
 "Paylaş" düğmesi, ekranı `#ekran=gece&uydu=48274&yer=41.0082,28.9784&saat=…` biçiminde bir adrese yazar. `#` sonrası sunucuya gönderilmez, ama bağlantıyı alan herkes seçtiğiniz konumu görür. İstasyon adları ve elle eklenen TLE'ler bağlantıya konmaz. Açan kişinin kendi istasyonları ve ayarları, o ayarı kendisi değiştirmedikçe korunur.
@@ -137,6 +157,9 @@ DOP, uyduların gökyüzündeki dizilişinin ölçüm hatasını kaç kat büyü
 | `src/core/imaging.ts` | Algılayıcı modelleri, çekim fırsatları ve kapsama |
 | `src/core/gnss.ts` | Engel modeli, DOP, günlük gökyüzü tablosu |
 | `src/core/night.ts` | Gece sınırları, parlaklık ve görünen geçişler |
+| `src/core/close.ts` | Yakın geçiş arama |
+| `src/core/refraction.ts` | Atmosferik kırılma |
+| `src/core/pack.ts`, `server/pack.mjs` | Statik yayındaki sıkıştırılmış veri biçimi |
 | `src/core/link.ts` | Paylaşılan bağlantının yazılması ve okunması |
 | `src/core/ics.ts` | Takvim dosyası |
 | `src/worker/propagator.ts` | Tüm uyduların SGP4 hesabı, ayrı iş parçacığında |
@@ -152,7 +175,7 @@ Veri TLE değil OMM/JSON olarak alınır, çünkü yeni katalog numaraları klas
 npm test
 ```
 
-Gerçek çekim listesini yenilemek için `node scripts/scenes.mjs`, parlaklık listesi için `node scripts/magnitudes.mjs`, GNSS alıcı kaydı için `node scripts/gnss-obs.mjs 2026-12-21`. Skyfield referansını yenilemek için, uygulama CelesTrak verisini en az bir kez indirdikten sonra:
+Gerçek çekim listesini yenilemek için `node scripts/scenes.mjs`, yakın geçiş örneği için `node scripts/socrates.mjs`, parlaklık listesi için `node scripts/magnitudes.mjs`, GNSS alıcı kaydı için `node scripts/gnss-obs.mjs 2026-12-21`. Skyfield referansını yenilemek için, uygulama CelesTrak verisini en az bir kez indirdikten sonra:
 
 ```
 py -3.12 -m venv .venv
@@ -162,4 +185,8 @@ py -3.12 -m venv .venv
 
 ## Kaynaklar
 
-Yörünge verisi [CelesTrak](https://celestrak.org). Standart parlaklıklar [Mike McCants](https://www.mmccants.org). GNSS yayın efemerisi ve ISTA alıcı kaydı [IGS](https://igs.org), [BKG](https://igs.bkg.bund.de) sunucusundan. Dünya dokuları [three-globe](https://github.com/vasturiano/three-globe) paketinden (MIT).
+Yörünge verisi [CelesTrak](https://celestrak.org). Standart parlaklıklar [Mike McCants](https://www.mmccants.org). GNSS yayın efemerisi ve ISTA alıcı kaydı [IGS](https://igs.org), [BKG](https://igs.bkg.bund.de) sunucusundan. Yakın geçiş karşılaştırması [CelesTrak SOCRATES](https://celestrak.org/SOCRATES/). Dünya dokuları [three-globe](https://github.com/vasturiano/three-globe) paketinden (MIT), WebP'ye çevrildi.
+
+## Lisans
+
+Kod [MIT](LICENSE) lisanslıdır. Yörünge verisi ve diğer kaynaklar kendi koşullarına tabidir.

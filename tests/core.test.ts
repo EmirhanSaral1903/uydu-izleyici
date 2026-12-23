@@ -50,7 +50,7 @@ describe('Skyfield karşılaştırması', () => {
         // iki taraf da haklı olarak farklı karar verebilir, ikisinden de çıkarılır.
         const f = stationFrame(st);
         const graze = (t: number) => lookAt(rec, f, t)!.el < 0.05;
-        const passes = findPasses(rec, st, s.start, end).filter((p) => p.maxEl >= 0.05);
+        const passes = findPasses(rec, st, s.start, end, 0, false).filter((p) => p.maxEl >= 0.05);
         const events = r.events.filter((e, i, all) => {
           const peak = e[1] === 1 ? e : e[1] === 0 ? all[i + 1] : all[i - 1];
           return !peak || peak[1] !== 1 || !graze(peak[0]);
@@ -86,7 +86,7 @@ describe('geçişler', () => {
         if (now && !up) n++;
         up = now;
       }
-      expect(findPasses(issRec, ist, iss.start, end, min).length).toBe(n);
+      expect(findPasses(issRec, ist, iss.start, end, min, false).length).toBe(n);
     }
   });
 

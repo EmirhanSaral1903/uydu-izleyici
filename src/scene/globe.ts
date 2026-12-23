@@ -45,6 +45,11 @@ export class Globe {
   private frame: Frame | null = null;
   private marker: THREE.Points;
   private orbit = line(ORBIT_N + 1, '#ffffff', 0.75, true);
+  /** Seçili uyduya yaklaşan ikinci uydu */
+  private other: { rec: SatRec; label: HTMLElement } | null = null;
+  private otherDot: THREE.Points;
+  private otherOrbit = line(ORBIT_N + 1, '#e76624', 0.8);
+  private otherT = NaN;
   private track = line(ORBIT_N + 1, '#e8c468', 0.75, true);
   private rim = line(SEG + 1, '#9dc8f7', 0.9);
   private link = line(2, '#ffffff', 0.9);
@@ -77,6 +82,7 @@ export class Globe {
     this.earth = createEarth(this.renderer.capabilities.getMaxAnisotropy());
     this.points = createSatPoints(this.renderer.getPixelRatio());
     this.marker = dots('#ffffff', 11 * this.renderer.getPixelRatio(), true);
+    this.otherDot = dots('#e76624', 11 * this.renderer.getPixelRatio(), true);
     this.stationDots = dots('#ffffff', 8 * this.renderer.getPixelRatio(), false);
     this.cone = new THREE.Mesh(
       new THREE.BufferGeometry(),
@@ -102,8 +108,8 @@ export class Globe {
     this.gnss.add(this.gnssRays, this.gnssDots, this.gnssOrigin);
     this.scene.add(this.plan, this.gnss);
 
-    this.inertial.add(createStars(), this.points, this.orbit);
-    this.scene.add(this.earth.earth, this.earth.air, this.inertial, this.track, this.rim, this.cone, this.link, this.stationDots, this.marker);
+    this.inertial.add(createStars(), this.points, this.orbit, this.otherOrbit);
+    this.scene.add(this.earth.earth, this.earth.air, this.inertial, this.track, this.rim, this.cone, this.link, this.stationDots, this.otherDot, this.marker);
 
     this.labels = overlay;
     this.satLabel = document.createElement('div');
@@ -242,6 +248,24 @@ export class Globe {
     this.edges.forEach((l, k) => l.geometry.setAttribute('position', new THREE.Float32BufferAttribute(p.flatMap((e) => e[k]!), 3)));
   }
 
+  /** Ayrıntılı Dünya görsellerini indirir; açılışta uydu verisiyle yarışmasın diye ayrı. */
+  loadDetail() {
+    return this.earth.detail();
+  }
+
+  /** Yaklaşan ikinci uydu; yörüngesiyle birlikte turuncu çizilir. null kaldırır. */
+  setOther(rec: SatRec | null, name = '') {
+    this.other?.label.remove();
+    this.other = null;
+    this.otherT = NaN;
+    if (!rec) return;
+    const label = document.createElement('div');
+    label.className = 'label sat other';
+    label.textContent = name;
+    this.labels.append(label);
+    this.other = { rec, label };
+  }
+
   select(rec: SatRec | null, name: string) {
     this.rec = rec;
     this.orbitT = NaN;
@@ -306,13 +330,39 @@ export class Globe {
       } else this.lastDir = null;
     }
 
+    const otherPos = this.updateOther(t, on && this.view === 'sat');
+
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
     // Önce seçili istasyon yerleşir; ona ya da öncekilere binen etiket gizlenir.
     this.placed.length = 0;
     this.placeLabel(this.satLabel, satPos);
+    // İki uydu en yakın anda üst üste düşer; ikincinin adı bir satır aşağı yazılır
+    if (this.other) this.placeLabel(this.other.label, otherPos, false, 18);
     for (const s of this.stations) if (s.s.id === this.stationId) this.placeLabel(s.el, s.p);
     for (const s of this.stations) if (s.s.id !== this.stationId) this.placeLabel(s.el, s.p, true);
+  }
+
+  private updateOther(t: number, show: boolean): THREE.Vector3 | null {
+    const rec = this.other?.rec;
+    const s = show && rec ? ecefState(rec, t) : null;
+    this.otherDot.visible = this.otherOrbit.visible = !!s;
+    if (!s || !rec) return null;
+    const pos = toScene(s.r);
+    setPoint(this.otherDot, pos);
+    const P = periodMinutes(rec) * 60_000;
+    if (!(Math.abs(t - this.otherT) < P / 100)) {
+      this.otherT = t;
+      const a = this.otherOrbit.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const v = new THREE.Vector3();
+      for (let i = 0; i <= ORBIT_N; i++) {
+        const o = temeState(rec, t + (i / ORBIT_N - 0.5) * P);
+        if (o) toScene(o.r, v);
+        a.setXYZ(i, v.x, v.y, v.z);
+      }
+      a.needsUpdate = true;
+    }
+    return pos;
   }
 
   private updatePaths(t: number) {
@@ -350,13 +400,13 @@ export class Globe {
 
   private placed: [number, number, number][] = [];
 
-  private placeLabel(el: HTMLElement, p: THREE.Vector3 | null, yields = false) {
+  private placeLabel(el: HTMLElement, p: THREE.Vector3 | null, yields = false, down = 0) {
     const show = !!p && !this.hidden(p);
     el.style.display = show ? '' : 'none';
     if (!show || !p) return;
     const v = p.clone().project(this.camera);
     const { clientWidth: w, clientHeight: h } = this.canvas;
-    const [x, y, len] = [((v.x + 1) / 2) * w + 10, ((1 - v.y) / 2) * h - 9, el.textContent!.length * 7.5];
+    const [x, y, len] = [((v.x + 1) / 2) * w + 10, ((1 - v.y) / 2) * h - 9 + down, el.textContent!.length * 7.5];
     if (yields && this.placed.some(([px, py, pl]) => Math.abs(py - y) < 16 && x < px + pl && px < x + len)) {
       el.style.display = 'none';
       return;

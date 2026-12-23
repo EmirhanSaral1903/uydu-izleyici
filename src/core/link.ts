@@ -1,7 +1,7 @@
 import type { Obstruction, System } from './gnss';
 
 export type Mode = 'sat' | 'night' | 'plan' | 'gnss';
-export type Tab = 'passes' | 'sky' | 'stations';
+export type Tab = 'passes' | 'sky' | 'stations' | 'close';
 
 /** Bağlantının taşıdığı ekran. Verilmeyen alan, açan kişinin kendi ayarında kalır. */
 export interface LinkView {
@@ -26,7 +26,7 @@ export interface LinkView {
 }
 
 const MODES: Record<string, Mode> = { uydu: 'sat', gece: 'night', cekim: 'plan', gnss: 'gnss' };
-const TABS: Record<string, Tab> = { gecisler: 'passes', gokyuzu: 'sky', istasyonlar: 'stations' };
+const TABS: Record<string, Tab> = { gecisler: 'passes', gokyuzu: 'sky', istasyonlar: 'stations', yaklasma: 'close' };
 const TYPES: Record<string, Obstruction['type']> = { acik: 'open', cadde: 'street', duvar: 'wall', avlu: 'yard' };
 const keyOf = <T>(o: Record<string, T>, v: T) => Object.keys(o).find((k) => o[k] === v)!;
 const own = <T>(o: Record<string, T>, k: string | null): T | undefined => (k !== null && Object.hasOwn(o, k) ? o[k] : undefined);

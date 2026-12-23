@@ -11,6 +11,7 @@ import {
   type SatRec,
   type Station,
 } from './orbit';
+import { apparentEl } from './refraction';
 
 export interface PassPoint extends Look {
   t: number;
@@ -81,10 +82,17 @@ function goldenMax(f: (t: number) => number, a: number, b: number): number {
  * Yükselimin yerel tepelerini arar, sonra her tepeden iki yana yürüyüp eşik
  * geçişini ikiye bölmeyle bulur. Eşik üstü örnek aramak yerine tepe aradığı
  * için örnek adımından kısa, ufku sıyıran geçişleri de kaçırmaz.
+ *
+ * `air` açıkken yükselimler atmosferik kırılmayla birlikte, yani göründüğü gibidir.
  */
-export function findPasses(rec: SatRec, station: Station, start: number, end: number, minEl = 0): Pass[] {
+export function findPasses(rec: SatRec, station: Station, start: number, end: number, minEl = 0, air = true): Pass[] {
   const frame = stationFrame(station);
-  const el = (t: number) => lookAt(rec, frame, t)?.el ?? -90;
+  const look = (t: number) => {
+    const l = lookAt(rec, frame, t);
+    if (l && air) l.el = apparentEl(l.el);
+    return l;
+  };
+  const el = (t: number) => look(t)?.el ?? -90;
   const step = Math.min(60_000, (periodMinutes(rec) * 60_000) / 60);
 
   const t0 = start - 20 * 60_000;
@@ -108,7 +116,7 @@ export function findPasses(rec: SatRec, station: Station, start: number, end: nu
     const last = passes[passes.length - 1];
     if (last && peak <= last.los) {
       // Aynı geçişin ikinci tepesi (yüksek ya da eliptik yörünge)
-      const l = lookAt(rec, frame, peak)!;
+      const l = look(peak)!;
       if (l.el > last.maxEl) Object.assign(last, { tMax: peak, maxEl: l.el, maxAz: l.az });
       continue;
     }
@@ -121,15 +129,15 @@ export function findPasses(rec: SatRec, station: Station, start: number, end: nu
     const openEnd = b >= end + OVERRUN;
     const los = openEnd ? b : bisect(el, b + step, b, minEl);
     if (los < start || aos > end) continue;
-    const l = lookAt(rec, frame, peak)!;
+    const l = look(peak)!;
     passes.push({
       aos,
       los,
       tMax: peak,
       maxEl: l.el,
-      aosAz: lookAt(rec, frame, aos)!.az,
+      aosAz: look(aos)!.az,
       maxAz: l.az,
-      losAz: lookAt(rec, frame, los)!.az,
+      losAz: look(los)!.az,
       minRange: l.range,
       openStart,
       openEnd,
@@ -139,7 +147,7 @@ export function findPasses(rec: SatRec, station: Station, start: number, end: nu
 
   for (const p of passes) {
     let vis: Pass['visible'] = null;
-    for (const s of samplePass(rec, station, p, Math.max(5_000, (p.los - p.aos) / 300))) {
+    for (const s of samplePass(rec, station, p, Math.max(5_000, (p.los - p.aos) / 300), air)) {
       p.minRange = Math.min(p.minRange, s.range);
       if (!s.visible) continue;
       if (!vis) vis = { start: s.t, end: s.t, maxEl: s.el };
@@ -152,7 +160,7 @@ export function findPasses(rec: SatRec, station: Station, start: number, end: nu
 }
 
 /** Geçiş boyunca örnekler; ilk ve son örnek tam AOS ve LOS anıdır. */
-export function samplePass(rec: SatRec, station: Station, p: Pick<Pass, 'aos' | 'los'>, stepMs: number): PassPoint[] {
+export function samplePass(rec: SatRec, station: Station, p: Pick<Pass, 'aos' | 'los'>, stepMs: number, air = true): PassPoint[] {
   const frame = stationFrame(station);
   const n = Math.max(2, Math.ceil((p.los - p.aos) / stepMs));
   const out: PassPoint[] = [];
@@ -162,6 +170,7 @@ export function samplePass(rec: SatRec, station: Station, p: Pick<Pass, 'aos' | 
     const teme = temeState(rec, t);
     if (!ecef || !teme) continue;
     const l = lookFrom(frame, ecef);
+    if (air) l.el = apparentEl(l.el);
     const sunlit = isSunlit(teme.r, t);
     out.push({
       ...l,

@@ -1,4 +1,5 @@
 import type { Omm } from './core/orbit';
+import { unpack, type Packed } from './core/pack';
 
 export interface Group {
   id: string;
@@ -60,9 +61,9 @@ async function fetchOmms(id: string): Promise<{ omms: Omm[]; time: number; stale
     times ??= getJson<Record<string, string>>('data/times.json').then((r) => r.body);
     // Bir sonraki tazelemede ya da hatadan sonra yeniden okunsun
     setTimeout(() => (times = null), 60_000);
-    const [{ body }, t] = await Promise.all([getJson<Omm[]>(`data/${id}.json`), times]);
+    const [{ body }, t] = await Promise.all([getJson<Omm[] | Packed>(`data/${id}.json`), times]);
     const time = Date.parse(t[id] ?? '') || 0;
-    return { omms: body, time, stale: Date.now() - time > STALE_AFTER };
+    return { omms: Array.isArray(body) ? body : unpack(body), time, stale: Date.now() - time > STALE_AFTER };
   }
   const { body, headers } = await getJson<Omm[]>(`api/gp/${id}`);
   return { omms: body, time: Date.parse(headers.get('X-Data-Time') ?? '') || Date.now(), stale: headers.get('X-Data-Stale') === '1' };

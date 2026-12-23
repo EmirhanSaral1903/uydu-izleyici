@@ -6,7 +6,7 @@ import {
   gstime,
   jday,
   json2satrec,
-  propagate,
+  sgp4,
   shadowFraction,
   sunPos,
   type OMMJsonObject,
@@ -56,7 +56,8 @@ export function makeSatrec(omm: Omm): SatRec {
 
 /** TEME konum (km) ve hız (km/s). Uydu düşmüşse ya da veri bozuksa null. */
 export function temeState(rec: SatRec, t: number): { r: Vec3; v: Vec3 } | null {
-  const pv = propagate(rec, new Date(t));
+  // propagate() ile aynı; Date'i takvim alanlarına bölüp geri çevirmediği için iki kat hızlı
+  const pv = sgp4(rec, (t - epochMs(rec)) / 60_000);
   if (!pv || !pv.position || !Number.isFinite(pv.position.x)) return null;
   return { r: pv.position, v: pv.velocity };
 }

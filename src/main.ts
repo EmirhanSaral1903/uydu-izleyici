@@ -14,13 +14,15 @@ import {
   type SatRec,
   type Station,
 } from './core/orbit';
-import { decodeLink, encodeLink, type LinkView, type Mode } from './core/link';
+import { decodeLink, encodeLink, type LinkView, type Mode, type Tab } from './core/link';
 import { footprintRadiusKm } from './core/footprint';
 import { findPasses, samplePass, type Pass } from './core/passes';
 import { parseTle } from './core/tle';
 import { Globe, type Layers } from './scene/globe';
 import { loadSaved, save, type Saved } from './store';
 import { SENSORS, swathEdges } from './core/imaging';
+import { apparentEl, trueEl } from './core/refraction';
+import { createClose } from './ui/close';
 import { createGnss } from './ui/gnss';
 import { createNight } from './ui/night';
 import { createPlan } from './ui/plan';
@@ -83,7 +85,7 @@ let sat: Sat | null = null;
 let rec: SatRec | null = null;
 let passes: Pass[] = [];
 let picked: Pass | null = null;
-let tab: 'passes' | 'sky' | 'stations' = link?.tab ?? 'passes';
+let tab: Tab = link?.tab ?? 'passes';
 let onlyVisible = false;
 let dragging = false;
 
@@ -357,7 +359,7 @@ const minElSel = h('select', {
 const status = h('div', { class: 'big' });
 const statusSub = h('div', { class: 'small muted' });
 const body = h('div', { role: 'tabpanel' });
-const tabs = ([['passes', 'Geçişler'], ['sky', 'Gökyüzü'], ['stations', 'İstasyonlar']] as const).map(([id, text]) =>
+const tabs = ([['passes', 'Geçişler'], ['sky', 'Gökyüzü'], ['stations', 'İstasyonlar'], ['close', 'Yaklaşma']] as const).map(([id, text]) =>
   h('button', { role: 'tab', 'data-tab': id, onclick: () => setTab(id) }, text),
 );
 const satView = h('div', {},
@@ -368,6 +370,35 @@ const satView = h('div', {},
   h('div', { class: 'tabs', role: 'tablist' }, ...tabs),
   body,
 );
+
+/** Yakın geçiş taramasının son listesi; veri değişmedikçe yeniden kurulmaz. */
+let bright: GroupData | null = null;
+let known: { from: GroupData[]; all: Map<number, Sat> } | null = null;
+const close = createClose({
+  async sats() {
+    await loaded;
+    // Kapalı gruplar da taranır; bu onları haritada açmaz
+    const tries = await Promise.allSettled(GROUPS.filter((g) => g.id !== 'custom' && !data.has(g.id)).map(async (g) => data.set(g.id, await fetchGroup(g))));
+    bright ??= await fetchBright().catch(() => null);
+    const from = [...data.values(), ...(bright ? [bright] : [])];
+    const failed = tries.find((r) => r.status === 'rejected');
+    const missing = !!failed || !bright;
+    if (!from.some((d) => d.sats.length)) throw new Error((failed?.reason as Error | undefined)?.message ?? 'veri yok');
+    if (known?.from.length !== from.length || !known.from.every((d, i) => d === from[i])) {
+      const all = new Map<number, Sat>();
+      for (const s of from.flatMap((d) => d.sats)) if (!all.has(s.id)) all.set(s.id, s);
+      known = { from, all };
+    }
+    return { all: known.all, missing };
+  },
+  time: () => simT,
+  show(other, t) {
+    globe.setOther(other && makeSatrec(other.omm), other?.name);
+    if (!other || t === undefined) return;
+    jump(t);
+    focusSat(11);
+  },
+});
 
 let mode: Mode = 'sat';
 const plan = createPlan({
@@ -460,6 +491,7 @@ function setMode(m: typeof mode) {
 }
 
 function setTab(id: typeof tab) {
+  if (id !== 'close') close.hide();
   tab = id;
   drawTab();
 }
@@ -477,7 +509,11 @@ function drawTab() {
   }
   if (tab === 'passes') drawPasses();
   else if (tab === 'sky') drawSky();
-  else drawStations();
+  else if (tab === 'stations') drawStations();
+  else {
+    body.replaceChildren(close.root);
+    close.open(sat!);
+  }
   for (const l of liveParts) l.update(simT);
 }
 
@@ -825,7 +861,7 @@ function openLink(v: LinkView) {
   if (v.camera) globe.lookAtPoint(v.camera.lat, v.camera.lon, v.camera.dist);
   else if (v.place) globe.lookAtPoint(v.place.lat, v.place.lon, 14);
   // Dar ekranda paneller kapalı başlar; paylaşılan bilgi panelde
-  if (innerWidth <= 820 && (v.mode !== 'sat' || v.tab === 'sky')) mobile[1]!.click();
+  if (innerWidth <= 820 && (v.mode !== 'sat' || v.tab === 'sky' || v.tab === 'close')) mobile[1]!.click();
   const days = v.t === undefined ? 0 : Math.abs(v.t - Date.now()) / 86400_000;
   if (days > 5) toast(10_000, `Bağlantıdaki an ${num(days)} gün ${v.t! < Date.now() ? 'önce' : 'sonra'}; bugünkü yörünge verisiyle ${days > 30 ? 'konumlar güvenilir değildir' : 'konumlar yaklaşıktır'}.`);
 }
@@ -883,11 +919,11 @@ function selectSat(s: Sat) {
   recompute();
 }
 
-function focusSat() {
+function focusSat(from = globe.camera.position.length()) {
   const st = rec && temeState(rec, simT);
   if (!st) return;
   const p = subPoint(st.r, simT);
-  globe.lookAtPoint(p.lat, p.lon, Math.max(globe.camera.position.length(), (length(st.r) / 1000) * 1.6));
+  globe.lookAtPoint(p.lat, p.lon, Math.max(from, (length(st.r) / 1000) * 1.6));
 }
 
 function setStation(id: string) {
@@ -948,7 +984,7 @@ function tick() {
   F.light.dd.textContent = isSunlit(st.r, simT) ? 'Güneşte' : 'Gölgede';
 
   const l = lookAt(rec, stationFrame(station()), simT)!;
-  F.el.dd.textContent = `${num(l.el, 1)}°`;
+  F.el.dd.textContent = `${num(apparentEl(l.el), 1)}°`;
   F.az.dd.textContent = `${num(l.az)}° ${compass(l.az)}`;
   F.range.dd.textContent = `${num(l.range)} km`;
   const d = dopplerShift(saved.freq * 1e6, l.rangeRate) / 1000;
@@ -956,7 +992,7 @@ function tick() {
   F.dop.node.title = `${num(saved.freq, 3)} MHz için`;
 
   const p = currentOrNext();
-  const radius = `Görüş alanı yarıçapı ${num(Math.max(0, footprintRadiusKm(st.r, saved.minEl)))} km`;
+  const radius = `Görüş alanı yarıçapı ${num(Math.max(0, footprintRadiusKm(st.r, trueEl(saved.minEl))))} km`;
   if (!p) {
     status.textContent = 'Yakında geçiş yok';
     statusSub.textContent = `36 saatlik listede ${station().name} için geçiş bulunmuyor. ${radius}`;
@@ -1055,7 +1091,7 @@ function loop(now: number) {
     busy = true;
     post({ type: 'propagate', t: simT });
   }
-  globe.render(simT, saved.minEl);
+  globe.render(simT, trueEl(saved.minEl));
   if (now - lastTick > 200) {
     lastTick = now;
     if (!dragging && (simT < base - BEFORE || simT > base + AFTER || (live && simT - base > HOUR / 2))) rebase(simT);
@@ -1074,7 +1110,12 @@ drawTab();
 setMode('sat');
 layout();
 if (link) openLink(link);
-const loaded = Promise.all(GROUPS.filter((g) => on.has(g.id)).map(loadGroup));
+// Küçük gruplar önce: seçili uydu ve panel, binlerce Starlink'i beklemesin
+const BIG = ['oneweb', 'starlink'];
+const wanted = GROUPS.filter((g) => on.has(g.id));
+const loaded = Promise.all(wanted.filter((g) => !BIG.includes(g.id)).map(loadGroup))
+  .then(() => Promise.all(wanted.filter((g) => BIG.includes(g.id)).map(loadGroup)));
+void loaded.finally(() => globe.loadDetail());
 if (link) void openLinkedSat(link, loaded);
 // Uzun süre açık kalan sayfada yörünge verisini tazele (sunucu zaten önbellekli)
 setInterval(() => {

@@ -5,6 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCelestrak, GROUPS } from '../server/celestrak.mjs';
+import { pack } from '../server/pack.mjs';
 
 const [out, previous] = process.argv.slice(2);
 if (!out) throw new Error('Kullanım: node scripts/fetch-data.mjs <çıktı klasörü> [önceki yayının adresi]');
@@ -40,11 +41,13 @@ for (const g of GROUPS) {
       missing.push(g);
       continue;
     }
-    JSON.parse(body);
     times[g] = oldTimes[g];
   }
-  await writeFile(join(out, `${g}.json`), body);
-  console.log(`${g}: ${JSON.parse(body).length} uydu, ${times[g]}`);
+  // Önceki yayından gelen dosya zaten paketli olabilir
+  let data = JSON.parse(body);
+  if (Array.isArray(data) && data[0]?.EPOCH) data = pack(data);
+  await writeFile(join(out, `${g}.json`), JSON.stringify(data));
+  console.log(`${g}: ${data.n ?? data.length} uydu, ${times[g]}`);
 }
 await writeFile(join(out, 'times.json'), JSON.stringify(times));
 // Yeni eklenen bir grubun önceki kopyası yoktur; o eksik kalsa da site yayımlanır ve

@@ -23,18 +23,23 @@ function ellipsoidGeometry(): THREE.BufferGeometry {
 
 export function createEarth(maxAnisotropy: number) {
   const loader = new THREE.TextureLoader();
-  const tex = (name: string, srgb: boolean) => {
-    const t = loader.load(`${import.meta.env.BASE_URL}textures/${name}`);
+  const load = async (name: string, srgb: boolean): Promise<THREE.Texture> => {
+    const t = await loader.loadAsync(`${import.meta.env.BASE_URL}textures/${name}.webp`);
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = maxAnisotropy;
     t.wrapS = THREE.RepeatWrapping;
     return t;
   };
+  const blank = (): THREE.Texture => {
+    const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    t.needsUpdate = true;
+    return t;
+  };
   const uniforms = {
-    uDay: { value: tex('earth-blue-marble.jpg', true) },
-    uNight: { value: tex('earth-night.jpg', true) },
-    uTopo: { value: tex('earth-topology.png', false) },
-    uWater: { value: tex('earth-water.png', false) },
+    uDay: { value: blank() },
+    uNight: { value: blank() },
+    uTopo: { value: blank() },
+    uWater: { value: blank() },
     uSun: { value: new THREE.Vector3(1, 0, 0) },
     uSat: { value: new THREE.Vector3() },
     uSinMinEl: { value: 0 },
@@ -113,7 +118,23 @@ export function createEarth(maxAnisotropy: number) {
         }`,
     }),
   );
-  return { earth, air, uniforms };
+
+  const swap = async (slot: 'uDay' | 'uNight' | 'uTopo' | 'uWater', name: string) => {
+    try {
+      const t = await load(name, slot === 'uDay' || slot === 'uNight');
+      uniforms[slot].value.dispose();
+      uniforms[slot].value = t;
+    } catch {
+      // Görsel inmezse Dünya önceki, daha kaba haliyle kalır
+    }
+  };
+  // Önce 50 KB'lik kaba görseller; ayrıntılılar uydu verisinden sonra `detail()` ile iner
+  const first = Promise.all([swap('uDay', 'earth-day-small'), swap('uNight', 'earth-night-small')]);
+  const detail = async () => {
+    await first;
+    await Promise.all([swap('uDay', 'earth-day'), swap('uNight', 'earth-night'), swap('uTopo', 'earth-topology'), swap('uWater', 'earth-water')]);
+  };
+  return { earth, air, uniforms, detail };
 }
 
 /** Süs amaçlı yıldızlar; gerçek bir yıldız kataloğu değildir. */

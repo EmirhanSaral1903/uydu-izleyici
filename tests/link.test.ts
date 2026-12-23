@@ -9,6 +9,7 @@ const views: LinkView[] = [
   { mode: 'plan', offSats: [] },
   { mode: 'gnss', mask: 0, offSystems: ['E', 'C'], obstruction: { type: 'street', dir: 90, angle: 55 } },
   { mode: 'gnss', offSystems: [] },
+  { mode: 'sat', sat: 25544, group: 'stations', tab: 'close' },
 ];
 
 it('her ekran bağlantıya yazılıp aynen geri okunur', () => {
