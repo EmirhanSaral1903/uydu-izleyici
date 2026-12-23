@@ -34,7 +34,7 @@ for (const g of GROUPS) {
     body = r.body;
     times[g] = new Date(r.time).toISOString();
   } catch (err) {
-    console.warn(`${g}: ${err.message}`);
+    console.warn(`${g}: ${err.message}${err.cause ? ` (${err.cause.code ?? err.cause.message})` : ''}`);
     body = await fromPrevious(`${g}.json`);
     if (!body || !oldTimes[g]) {
       missing.push(g);
@@ -47,5 +47,7 @@ for (const g of GROUPS) {
   console.log(`${g}: ${JSON.parse(body).length} uydu, ${times[g]}`);
 }
 await writeFile(join(out, 'times.json'), JSON.stringify(times));
-// Eksik veriyle yayımlamak yerine dur; önceki yayın yerinde kalır.
-if (missing.length) throw new Error(`Veri alınamadı: ${missing.join(', ')}`);
+// Yeni eklenen bir grubun önceki kopyası yoktur; o eksik kalsa da site yayımlanır ve
+// arayüz grubu "alınamadı" diye gösterir. Hiç veri yoksa önceki yayın yerinde kalsın.
+if (missing.length) console.warn(`::warning::Veri alınamadı: ${missing.join(', ')}`);
+if (missing.length === GROUPS.length) throw new Error('Hiçbir grup alınamadı');
